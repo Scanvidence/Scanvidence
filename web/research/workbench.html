@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Explore synthetic MRI slices and recorded SegResNetB0 development results in the Scanvidence research workbench.">
+  <title>Research Workbench — Scanvidence</title>
+  <link rel="stylesheet" href="site.css">
+  <script src="run-data.js" defer></script>
+  <script src="phantom.js" defer></script>
+  <script src="workbench.js" defer></script>
+</head>
+<body class="workbench">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header"><div class="shell masthead">
+    <a class="brand" href="./index.html">Scanvidence<span>.</span></a>
+    <nav aria-label="Main navigation"><a href="./index.html#research">Research</a><a href="#evidence">Evidence</a><a href="https://github.com/Scanvidence/Scanvidence">GitHub ↗</a></nav>
+    <span class="eyebrow header-label">Research prototype</span>
+  </div></header>
+  <main id="main" class="shell workspace">
+    <p class="eyebrow">Research workbench</p>
+    <h1>Explore MRI segmentation</h1>
+    <p class="intro">Synthetic scan viewer and recorded SegResNetB0 development results.</p>
+    <nav class="tabs" aria-label="Workbench views"><a href="#viewer" data-view="viewer" aria-current="page">Scan viewer</a><a href="#evidence" data-view="evidence">Run evidence</a></nav>
+    <noscript><p>Enable JavaScript to use the interactive viewer and training chart.</p></noscript>
+    <section id="viewer" aria-label="Synthetic scan viewer">
+      <div class="viewer-grid">
+        <div>
+          <div class="toolbar">
+            <h2>Scan viewer</h2>
+            <div class="segmented" aria-label="Simulated MRI contrast">
+              <button type="button" data-modality="T1n" aria-pressed="true">T1n</button><button type="button" data-modality="T1c" aria-pressed="false">T1c</button><button type="button" data-modality="T2w" aria-pressed="false">T2w</button><button type="button" data-modality="FLAIR" aria-pressed="false">FLAIR</button>
+            </div>
+          </div>
+          <div class="planes">
+            <figure class="plane" data-plane="axial"><figcaption><span>Axial</span><output>Z 58</output></figcaption><canvas width="256" height="256" role="img" aria-label="Synthetic axial MRI slice"></canvas><label>Slice position <input aria-label="Axial slice position" type="range" min="1" max="96" value="58"></label></figure>
+            <figure class="plane" data-plane="coronal"><figcaption><span>Coronal</span><output>Y 44</output></figcaption><canvas width="256" height="256" role="img" aria-label="Synthetic coronal MRI slice"></canvas><label>Slice position <input aria-label="Coronal slice position" type="range" min="1" max="96" value="44"></label></figure>
+            <figure class="plane" data-plane="sagittal"><figcaption><span>Sagittal</span><output>X 62</output></figcaption><canvas width="256" height="256" role="img" aria-label="Synthetic sagittal MRI slice"></canvas><label>Slice position <input aria-label="Sagittal slice position" type="range" min="1" max="96" value="62"></label></figure>
+          </div>
+        </div>
+        <aside class="inspector panel">
+          <h2>Layers</h2>
+          <p class="eyebrow">Synthetic MRI phantom</p>
+          <div class="layers">
+            <label><i class="swatch et"></i>Enhancing tumor<input type="checkbox" data-layer="et" checked></label>
+            <label><i class="swatch ed"></i>Edema<input type="checkbox" data-layer="ed" checked></label>
+            <label><i class="swatch ncr"></i>Necrotic core<input type="checkbox" data-layer="ncr" checked></label>
+          </div>
+          <label class="opacity-label" for="opacity">Overlay opacity <output id="opacity-value" for="opacity">65%</output></label>
+          <input type="range" id="opacity" min="0" max="100" value="65">
+          <button type="button" class="button ghost-button" id="reset">Reset view</button>
+          <p>The generated volume and reference masks demonstrate the viewer controls. Switch contrast or move through a plane to see how the layers change.</p>
+        </aside>
+      </div>
+      <p class="work-note">Synthetic example · Research use only</p>
+    </section>
+    <section id="evidence" aria-label="Recorded run evidence" hidden>
+      <dl class="run-metrics">
+        <div class="panel"><dt>Best mean regional Dice</dt><dd>0.7926</dd></div>
+        <div class="panel"><dt>Best epoch</dt><dd>143</dd></div>
+        <div class="panel"><dt>Train / validation cases</dt><dd>1,001 / 250</dd></div>
+        <div class="panel"><dt>ONNX parity patches</dt><dd>10 / 10</dd></div>
+      </dl>
+      <div class="evidence-grid">
+        <section class="panel chart-panel">
+          <h2>Development validation</h2>
+          <p class="muted">full-b0-seed17 · Patch-level regional Dice</p>
+          <div class="chart-legends" aria-label="Filter chart series">
+            <button type="button" aria-pressed="true" data-series="ET"><i class="swatch et"></i>ET</button>
+            <button type="button" aria-pressed="true" data-series="TC"><i class="swatch ncr"></i>TC</button>
+            <button type="button" aria-pressed="true" data-series="WT"><i class="swatch ed"></i>WT</button>
+            <button type="button" aria-pressed="true" data-series="Mean"><i class="swatch mean"></i>Mean</button>
+          </div>
+          <svg id="plot" role="img" aria-label="Validation Dice for enhancing tumor, tumor core, whole tumor, and their mean across recorded epochs" viewBox="0 0 730 315"></svg>
+          <label class="epoch-control" for="epoch">Inspect epoch <input type="range" id="epoch" min="0" value="0" step="1"><output id="epoch-value" for="epoch">143</output></label>
+          <table>
+            <caption>Dice at the selected epoch</caption>
+            <thead><tr><th scope="col">Enhancing tumor</th><th scope="col">Tumor core</th><th scope="col">Whole tumor</th><th scope="col">Mean</th></tr></thead>
+            <tbody><tr id="epoch-scores"><td>0.8041</td><td>0.8090</td><td>0.7646</td><td>0.7926</td></tr></tbody>
+          </table>
+        </section>
+        <aside class="inspector panel provenance">
+          <h2>Run provenance</h2>
+          <dl><div><dt>Model</dt><dd>SegResNetB0</dd></div><div><dt>Trainable parameters</dt><dd>1,599,420</dd></div><div><dt>Patch size</dt><dd>96 × 96 × 96</dd></div><div><dt>Input sequences</dt><dd>T1n, T1c, T2w, FLAIR</dd></div><div><dt>Learning rate</dt><dd>0.0001</dd></div><div><dt>Held-out test cases</dt><dd>0</dd></div></dl>
+          <p>This development run used a separate split from the frozen evaluation manifest. ONNX parity measures numerical agreement on smoke-test patches.</p>
+          <button type="button" class="button mint-button" id="download-metrics">Download run metrics ↓</button>
+          <a href="https://github.com/Scanvidence/Scanvidence/tree/main/runs/full-b0-seed17">View source run ↗</a>
+        </aside>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="shell masthead"><a class="brand" href="./index.html">Scanvidence<span>.</span></a><span>Open source research prototype</span><a href="https://github.com/Scanvidence/Scanvidence">Repository ↗</a></div></footer>
+</body>
+</html>

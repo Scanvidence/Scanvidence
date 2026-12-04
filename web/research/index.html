@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Scanvidence is an open research prototype for 3D glioma MRI segmentation. Explore the workbench and inspect the evidence behind the baseline.">
+  <title>Scanvidence — Glioma MRI research</title>
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="shell masthead">
+      <a class="brand" href="./index.html">Scanvidence<span>.</span></a>
+      <nav aria-label="Main navigation">
+        <a href="#research">Research</a>
+        <a href="workbench.html#evidence">Evidence</a>
+        <a href="https://github.com/Scanvidence/Scanvidence">GitHub ↗</a>
+      </nav>
+      <a class="button dark-button" href="workbench.html">Open workbench ↗</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero">
+      <div class="shell hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Open research <span>/</span> Glioma MRI</p>
+          <h1>A closer look at<br>glioma MRI</h1>
+          <p class="intro">A research workbench for exploring 3D glioma segmentation and the evidence behind the model.</p>
+          <div class="actions">
+            <a class="button mint-button" href="workbench.html">Explore the workbench ↗</a>
+            <a class="button ghost-button" href="workbench.html#evidence">See the evidence</a>
+          </div>
+        </div>
+        <figure class="hero-art">
+          <img src="hero.jpg" width="1536" height="1024" alt="Illustration of a brain cross-section built from layers of translucent etched glass">
+          <figcaption>FIG. 01 <span>Layered illustration of MRI segmentation</span></figcaption>
+        </figure>
+      </div>
+    </section>
+    <section class="stats" aria-label="SegResNetB0 baseline at a glance">
+      <dl class="shell stats-grid">
+        <div><dt>Trainable parameters</dt><dd>1.60M</dd></div>
+        <div><dt>Best mean validation Dice</dt><dd>0.7926</dd></div>
+        <div><dt>Training / validation cases</dt><dd>1,001 / 250</dd></div>
+        <div><dt>ONNX parity patches</dt><dd>10 / 10</dd></div>
+      </dl>
+    </section>
+    <section class="shell research" id="research">
+      <p class="eyebrow">01 / The research</p>
+      <h2>Four MRI sequences.<br>One segmentation model.</h2>
+      <p class="section-intro">SegResNetB0 takes T1n, T1c, T2w and FLAIR patches and predicts voxel labels. Explore the recorded run or see how the segmentation layers work in the synthetic scan viewer.</p>
+      <div class="process">
+        <article><span>01</span><h3>Prepare MRI</h3><p>Normalize each channel within nonzero brain voxels and sample 96³ patches from aligned volumes.</p></article>
+        <article><span>02</span><h3>Segment voxels</h3><p>A compact 3D residual CNN predicts background, enhancing tumor, edema, and necrotic core.</p></article>
+        <article><span>03</span><h3>Review regions</h3><p>Measure patch overlap separately for enhancing tumor, tumor core, and whole tumor.</p></article>
+      </div>
+    </section>
+    <section class="evidence-band">
+      <div class="shell evidence-callout">
+        <div><p class="eyebrow">02 / The evidence</p><h2>Inspect the run.</h2><p>See regional Dice across training, read the run configuration, and download the recorded metrics. Independent patient testing remains future work.</p></div>
+        <a class="button mint-button" href="workbench.html#evidence">View run evidence ↗</a>
+      </div>
+    </section>
+  </main>
+  <footer class="site-footer"><div class="shell masthead"><a class="brand" href="./index.html">Scanvidence<span>.</span></a><span>Open source research prototype</span><a href="https://github.com/Scanvidence/Scanvidence">Repository ↗</a></div></footer>
+</body>
+</html>
