@@ -11,7 +11,7 @@ class DetectionRequest(BaseModel):
     Parameters
     ----------
     task : str
-        Task name: ``"brain_tumor"`` or ``"alzheimers"``.
+        Task name: ``"brain_tumor"``.
     scan_path : str
         Path to the uploaded scan file.
     """

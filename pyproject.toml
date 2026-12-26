@@ -1,7 +1,7 @@
 [project]
 name = "scanvidence"
 version = "0.1.0"
-description = "Explainable, uncertainty-aware medical imaging detection for brain tumors and Alzheimer's disease with quantum-vs-classical feature-selection ablation"
+description = "Explainable, uncertainty-aware brain tumor MRI analysis with quantum-vs-classical feature-selection ablation"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }

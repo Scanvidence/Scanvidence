@@ -26,7 +26,7 @@ def _build_parser() -> argparse.ArgumentParser:
     detect.add_argument(
         "--task",
         required=True,
-        choices=["brain_tumor", "alzheimers"],
+        choices=["brain_tumor"],
         help="Which detection task to run.",
     )
     detect.add_argument("--config", required=True, help="Path to the task YAML config.")
@@ -39,10 +39,9 @@ def main() -> None:
     args = _build_parser().parse_args()
 
     if args.command == "detect":
-        from scanvidence.tasks import AlzheimersTask, BrainTumorTask
+        from scanvidence.tasks import BrainTumorTask
 
-        task_cls = BrainTumorTask if args.task == "brain_tumor" else AlzheimersTask
-        result = task_cls.from_config(args.config).run(args.scan)
+        result = BrainTumorTask.from_config(args.config).run(args.scan)
         print(result.model_dump_json(indent=2))
 
 

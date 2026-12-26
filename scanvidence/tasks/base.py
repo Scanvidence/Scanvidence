@@ -11,7 +11,7 @@ class BaseTask(ABC):
 
     A task orchestrates the full pipeline: loading, preprocessing,
     inference, calibration, and explanation. Concrete tasks
-    (brain tumor, Alzheimer's) specify which components to use.
+    (such as ``BrainTumorTask``) specify which components to use.
 
     Parameters
     ----------
