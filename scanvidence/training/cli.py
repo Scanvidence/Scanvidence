@@ -72,6 +72,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parent.add_argument("--max-grad-norm", type=float, default=1.0)
     parent.add_argument("--lr", type=float, default=1e-4)
+    parent.add_argument("--cosine-lr", action="store_true", default=False)
     parent.add_argument("--weight-decay", type=float, default=1e-5)
     parent.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parent.add_argument("--workers", type=int, default=2, help="DataLoader workers.")
@@ -399,6 +400,9 @@ def _run(args: argparse.Namespace) -> int:
     optimizer = trainer.optimizer
     scaler = trainer.scaler
     scheduler = None
+    if getattr(args, "cosine_lr", False) and optimizer is not None:
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(1, args.epochs))
+        trainer.scheduler = scheduler
     out_dir = Path(args.out_dir)
     resume_path = getattr(args, "resume", None)
     if resume_path == "AUTO":
@@ -417,8 +421,8 @@ def _run(args: argparse.Namespace) -> int:
             scheduler.load_state_dict(ckpt["scheduler"])
         if isinstance(ckpt.get("rng"), dict):
             set_rng_states(ckpt["rng"])
-        start_epoch = int(ckpt.get("epoch", 0)) + 1
-        print(f"Resuming from epoch {start_epoch}")
+        start_epoch = int(ckpt.get("epoch", 0))
+        print(f"Resuming after epoch {start_epoch} (next: {start_epoch + 1})")
     else:
         start_epoch = 0
 
