@@ -19,6 +19,7 @@ whole dataset, and the batch-1 patch pipeline fits any 8 GB GPU.
 from __future__ import annotations
 
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, cast
 
 import nibabel as nib
@@ -85,6 +86,7 @@ class BraTSPatchDataset(Dataset):
         remap_legacy_four: bool = False,
         release: str = "BraTS-2023-GLI",
         max_cached_cases: int = 4,
+        cache_dir: str | Path | None = None,
     ) -> None:
         super().__init__()
         if patch_size < 1:
@@ -101,6 +103,9 @@ class BraTSPatchDataset(Dataset):
         self.release = release
         self._cache: OrderedDict[str, Any] = OrderedDict()
         self._max_cached_cases = max_cached_cases
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
+        if self.cache_dir is not None:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
 
     def set_epoch(self, epoch: int) -> None:
         """Update the epoch counter so crops and augmentations vary across epochs."""
@@ -130,26 +135,38 @@ class BraTSPatchDataset(Dataset):
             self._cache.move_to_end(case_id)
             return self._cache[case_id]
 
-        volumes: dict[str, np.ndarray] = {}
-        affines: list[np.ndarray] = []
-        for key in MODALITY_KEYS:
-            path = record[f"{key}_path"]
-            if path is None:
-                raise ValueError(f"({case_id}) missing modality {key}; not trainable.")
-            img = cast(Nifti1Image, nib.load(str(path)))
-            volumes[key] = np.asarray(img.get_fdata(), dtype=np.float32)
-            affines.append(np.asarray(img.affine))
-        seg_path = record.get("seg_path")
-        if seg_path is None:
-            raise ValueError(f"({case_id}) missing segmentation mask; not trainable.")
-        seg_img = cast(Nifti1Image, nib.load(str(seg_path)))
-        seg = np.asarray(seg_img.get_fdata(), dtype=np.int64)
-        affines.append(np.asarray(seg_img.affine))
+        npy_img = self.cache_dir / f"{case_id}_img.npy" if self.cache_dir is not None else None
+        npy_seg = self.cache_dir / f"{case_id}_seg.npy" if self.cache_dir is not None else None
+        if npy_img is not None and npy_seg is not None and npy_img.exists() and npy_seg.exists():
+            stacked = np.load(npy_img)
+            seg = np.load(npy_seg)
+            volumes = {key: stacked[i] for i, key in enumerate(MODALITY_KEYS)}
+        else:
+            volumes = {}
+            affines: list[np.ndarray] = []
+            for key in MODALITY_KEYS:
+                path = record[f"{key}_path"]
+                if path is None:
+                    raise ValueError(f"({case_id}) missing modality {key}; not trainable.")
+                img = cast(Nifti1Image, nib.load(str(path)))
+                volumes[key] = np.asarray(img.get_fdata(), dtype=np.float32)
+                affines.append(np.asarray(img.affine))
+            seg_path = record.get("seg_path")
+            if seg_path is None:
+                raise ValueError(f"({case_id}) missing segmentation mask; not trainable.")
+            seg_img = cast(Nifti1Image, nib.load(str(seg_path)))
+            seg = np.asarray(seg_img.get_fdata(), dtype=np.int64)
+            affines.append(np.asarray(seg_img.affine))
 
-        self._check_geometry(case_id, list(volumes.values()), seg, affines)
-        self._check_labels(case_id, seg)
+            self._check_geometry(case_id, list(volumes.values()), seg, affines)
+            self._check_labels(case_id, seg)
 
-        volumes = {key: self._zscore_nonzero(vol) for key, vol in volumes.items()}
+            volumes = {key: self._zscore_nonzero(vol) for key, vol in volumes.items()}
+            if npy_img is not None and npy_seg is not None:
+                stacked = np.stack([volumes[key] for key in MODALITY_KEYS], axis=0)
+                np.save(npy_img, stacked.astype(np.float32, copy=False))
+                np.save(npy_seg, seg.astype(np.uint8, copy=False))
+
         if len(self._cache) >= self._max_cached_cases:
             self._cache.popitem(last=False)
         self._cache[case_id] = (volumes, seg)

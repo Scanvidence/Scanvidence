@@ -12,7 +12,7 @@ from .BraTSPatchDataset import (
     MODALITY_KEYS,
     BraTSPatchDataset,
 )
-from .Loss import SegmentationLoss
+from .Loss import RegionSegmentationLoss, SegmentationLoss
 from .Metrics import REGION_CLASSES, dice_score, mean_regional_dice, regional_dice
 from .SegmentationTrainer import SegmentationTrainer
 
@@ -24,6 +24,7 @@ __all__ = [
     "MODALITY_KEYS",
     "EXPECTED_LABELS",
     "LEGACY_LABEL_4",
+    "RegionSegmentationLoss",
     "SegmentationLoss",
     "REGION_CLASSES",
     "dice_score",
