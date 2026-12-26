@@ -118,7 +118,7 @@ markers = [
   "slow: long-running tests (real training runs) — not run on every PR",
   "gpu: requires a GPU — skipped in standard CI, run manually or nightly",
 ]
-addopts = "-v --strict-markers"
+addopts = "-v --strict-markers --strict-config"
 
 [tool.coverage.run]
 source = ["scanvidence"]
