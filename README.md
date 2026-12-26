@@ -142,7 +142,7 @@ docker run --gpus all \
 
 ## Team
 
-Built by the **Scanvidence** team at Integral University, Lucknow (supervised by **Dr. Roshan Jahan**):
+Built by the team **WunderBär** at Integral University, Lucknow,
 
 | Member | Role | GitHub |
 |---|---|---|
