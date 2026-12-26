@@ -1,5 +1,8 @@
 """FastAPI router for detection endpoints."""
 
+import re
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException
 
 from scanvidence.tasks import AlzheimersTask, BrainTumorTask
@@ -31,9 +34,17 @@ async def detect(task_name: str, request: DetectionRequest):
             detail=f"Unknown task: {task_name}. Available: {list(_TASK_REGISTRY.keys())}",
         )
 
+    root = Path(__file__).resolve().parents[2] / "web" / "assets" / "nifti"
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9_.-]{0,175}\.nii(?:\.gz)?", request.scan_path, re.ASCII | re.I
+    ):
+        raise HTTPException(status_code=400, detail="Expected a scan filename")
+    scan = root / request.scan_path
+    if scan.is_symlink() or scan.resolve() != scan:
+        raise HTTPException(status_code=400, detail="Invalid scan path")
     task_cls = _TASK_REGISTRY[task_name]
     task = task_cls()
-    result = task.run(request.scan_path)
+    result = task.run(str(scan))
     return DetectionResponse(
         task=result.task,
         prediction=result.prediction,

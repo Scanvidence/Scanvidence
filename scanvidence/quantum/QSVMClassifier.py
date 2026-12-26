@@ -10,8 +10,6 @@ from __future__ import annotations
 from typing import Literal
 
 import numpy as np
-from qiskit.circuit.library import PauliFeatureMap, ZZFeatureMap
-from qiskit.quantum_info import Statevector
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.svm import SVC
@@ -64,6 +62,12 @@ class QSVMClassifier(BaseEstimator, ClassifierMixin):
         self.classes_: np.ndarray | None = None
 
     def _build_feature_map(self):
+        try:
+            from qiskit.circuit.library import PauliFeatureMap, ZZFeatureMap
+        except ImportError as exc:
+            raise ImportError(
+                "QSVMClassifier requires the optional 'quantum' extra: pip install -e '.[quantum]'"
+            ) from exc
         if self.feature_map_type == "ZZFeatureMap":
             return ZZFeatureMap(
                 feature_dimension=self.n_qubits,
@@ -81,6 +85,12 @@ class QSVMClassifier(BaseEstimator, ClassifierMixin):
 
     def _compute_quantum_states(self, X_scaled: np.ndarray) -> np.ndarray:
         """Map scaled classical vectors to 2^n statevectors."""
+        try:
+            from qiskit.quantum_info import Statevector
+        except ImportError as exc:
+            raise ImportError(
+                "QSVMClassifier requires the optional 'quantum' extra: pip install -e '.[quantum]'"
+            ) from exc
         states = []
         for row in X_scaled:
             qc = self.feature_map.assign_parameters(row)
