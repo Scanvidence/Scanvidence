@@ -96,15 +96,55 @@ class BrainTumorTask(BaseTask):
         }
 
     def predict_segmentation(self, preprocessed: dict[str, Any]) -> dict[str, Any]:
-        """Return segmentation metadata (placeholder stub until sliding-window Phase 1)."""
+        """Run real 3D Gaussian sliding-window segmentation when volume and weights are loaded."""
+        volume = preprocessed.get("volume")
+        if self.segmentor is None or volume is None:
+            return {
+                "model": "SegResNetB0",
+                "checkpoint": str(self.segmentor_path),
+                "loaded": self.segmentor is not None,
+                "inference_mode": "unavailable_no_volume_or_weights",
+                "whole_tumor_detected": None,
+                "tumor_core_detected": None,
+                "enhancing_tumor_detected": None,
+            }
+
+        from scanvidence.inference import sliding_window_predict
+
+        patch_edge = int(self.config.get("patch_size", 96))
+        overlap = float(self.config.get("overlap", 0.5))
+        tta_flips = bool(self.config.get("tta_flips", False))
+        spacing_mm = tuple(float(s) for s in preprocessed.get("spacing_mm", (1.0, 1.0, 1.0)))
+        voxel_cm3 = float(np.prod(spacing_mm[:3])) / 1000.0
+
+        pred = sliding_window_predict(
+            self.segmentor,
+            volume,
+            patch_size=(patch_edge, patch_edge, patch_edge),
+            overlap=overlap,
+            tta_flips=tta_flips,
+        )
+        labels = pred["label_map"]
+        wt_vox = int(np.sum(labels > 0))
+        tc_vox = int(np.sum(np.isin(labels, (1, 3))))
+        et_vox = int(np.sum(labels == 3))
         return {
             "model": "SegResNetB0",
             "checkpoint": str(self.segmentor_path),
-            "best_val_dice": 0.8953,
-            "loaded": self.segmentor is not None,
-            "whole_tumor_detected": True,
-            "tumor_core_detected": True,
-            "enhancing_tumor_detected": True,
+            "loaded": True,
+            "inference_mode": "sliding_window_real",
+            "patch_count": pred["patch_count"],
+            "elapsed_s": round(float(pred["elapsed_s"]), 4),
+            "tta_flips": tta_flips,
+            "whole_tumor_detected": wt_vox > 0,
+            "tumor_core_detected": tc_vox > 0,
+            "enhancing_tumor_detected": et_vox > 0,
+            "volumes_cm3": {
+                "wt": round(wt_vox * voxel_cm3, 4),
+                "tc": round(tc_vox * voxel_cm3, 4),
+                "et": round(et_vox * voxel_cm3, 4),
+            },
+            "label_map": labels,
         }
 
     def extract_biomarkers(
