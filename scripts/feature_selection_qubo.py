@@ -189,16 +189,18 @@ def qaoa_sim(
     J: np.ndarray,
     p: int = 1,
     seed: int = 17,
+    offset: float = 0.0,
 ) -> tuple[dict[str, str], float, np.ndarray, list[int]]:
     """Simulate QAOA expectation optimization and bitstring sampling with fast vectorized energy."""
     k = len(h)
     rng = np.random.default_rng(seed)
 
-    # Precompute diagonal Ising energies for all 2^k computational basis states
+    # Precompute diagonal Ising energies for all 2^k computational basis states:
+    # x_i = (1 - s_i) / 2 => x^T Q x = sum_i h_i s_i + 0.5 * sum_{i!=j} J_ij s_i s_j + offset
     idx = np.arange(1 << k)
     bits = ((idx[:, None] >> np.arange(k)) & 1).astype(float)
     s = 1.0 - 2.0 * bits
-    E_diag = -np.dot(s, h) + np.sum(np.dot(s, J) * s, axis=1)
+    E_diag = np.dot(s, h) + 0.5 * np.sum(np.dot(s, J) * s, axis=1) + offset
 
     def energy_fn(params: np.ndarray) -> float:
         circ = qaoa_circuit(h, J, params[:p], params[p:])
@@ -368,7 +370,7 @@ def main() -> None:
 
     # 5. Solver 3: QAOA Simulator
     h, J, offset = qubo_to_ising(Q)
-    top_bs, opt_e, opt_angles, qaoa_sel_idx = qaoa_sim(h, J, p=args.qaoa_p, seed=17)
+    top_bs, opt_e, opt_angles, qaoa_sel_idx = qaoa_sim(h, J, p=args.qaoa_p, seed=17, offset=offset)
     sel_qaoa = [pool[i] for i in qaoa_sel_idx]
     # Evaluate QAOA bitstring on original QUBO objective
     qaoa_bit_arr = np.array([int(c) for c in top_bs["top0"]])

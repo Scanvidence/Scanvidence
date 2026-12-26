@@ -38,7 +38,7 @@ class NIfTILoader(BaseLoader):
         from nibabel import Nifti1Image
 
         full_path = os.path.join(self.data_root, path)
-        img = cast(Nifti1Image, nib.load(full_path))
+        img = cast(Nifti1Image, nib.as_closest_canonical(cast(Nifti1Image, nib.load(full_path))))
         return img.get_fdata(), {
             "affine": img.affine,
             "header": dict(img.header),

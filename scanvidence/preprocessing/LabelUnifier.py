@@ -20,24 +20,32 @@ BRATS_LABELS = {
     "enhancing": 3,
 }
 
+# BraTS 2024 Post-Treatment Glioma adds label 4 as Resection Cavity (RC).
+# Never blindly remap label 4 to enhancing tumor (3) on post-treatment cohorts.
+BRATS_2024_POST_TX_LABELS = {**BRATS_LABELS, "resection_cavity": 4}
+
 VALID_LABELS = frozenset(BRATS_LABELS.values())
+POST_TX_VALID_LABELS = frozenset(BRATS_2024_POST_TX_LABELS.values())
 
 
-def validate_brats_labels(mask: np.ndarray) -> bool:
-    """Verify that a segmentation mask contains only valid BraTS 2023 labels.
+def validate_brats_labels(mask: np.ndarray, *, allow_resection_cavity: bool = False) -> bool:
+    """Verify that a segmentation mask contains only valid BraTS labels.
 
     Parameters
     ----------
     mask : np.ndarray
         3D segmentation mask to validate.
+    allow_resection_cavity : bool, default=False
+        If True, admits label 4 (BraTS 2024 post-treatment resection cavity).
 
     Returns
     -------
     bool
-        True if all voxel values are in {0, 1, 2, 3}.
+        True if all voxel values belong to the allowed label set.
     """
     unique_labels = set(np.unique(mask).astype(int))
-    return unique_labels.issubset(VALID_LABELS)
+    allowed = POST_TX_VALID_LABELS if allow_resection_cavity else VALID_LABELS
+    return unique_labels.issubset(allowed)
 
 
 def collapse_to_binary(mask: np.ndarray) -> np.ndarray:
