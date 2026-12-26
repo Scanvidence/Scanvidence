@@ -147,11 +147,9 @@ Built by the **Scanvidence** team at Integral University, Lucknow (supervised by
 | Member | Role | GitHub |
 |---|---|---|
 | **Anas Khalid** | **Project Lead** | [@Gitanaskhan26](https://github.com/Gitanaskhan26) |
-| **Reem Hamraz** | Core Contributor | [@ReemHamraz](https://github.com/ReemHamraz) |
-| **Ali Hasan** | Core Contributor | *Add GitHub handle* |
-| **Ahmad Rahman** | Core Contributor | *Add GitHub handle* |
-| **Abdul Malik** | Core Contributor | *Add GitHub handle* |
-| **Maaz Siddqui** | Core Contributor | *Add GitHub handle* |
+| **Ahmad Rahman** | Core Contributor | — |
+| **Ali Hasan** | Core Contributor | — |
+| **Abdul Malik** | Core Contributor | — |
 
 ---
 
