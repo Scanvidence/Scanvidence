@@ -6,6 +6,12 @@ result maps to an exact commit.
 
 ## [Unreleased]
 
+### Removed
+- Removed the Alzheimer's disease track (`AlzheimersTask`,
+  `AlzheimersClassifier`, `OASISDataset`, `ADNIDataset`,
+  `configs/alzheimers.yaml`, and ADNI/OASIS references) to focus
+  Scanvidence exclusively on brain tumor MRI analysis.
+
 ### Changed
 - **BREAKING**: Renamed package from `tumor-xai` / `tumorxai` to `scanvidence`
   (aligns with the Scanvidence GitHub organization).

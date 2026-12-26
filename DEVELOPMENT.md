@@ -19,10 +19,10 @@ Read this first. When in doubt, this file wins over chat-level guesses or extern
 
 
 Scanvidence is a research platform for explainable, uncertainty-aware
-medical imaging detection: brain tumor and Alzheimer's disease tracks
-share one composable pipeline (data → preprocess → model → calibrate →
-explain → evaluate), plus an optional quantum-vs-classical (QUBO)
-feature-selection ablation. It is the codebase for a final-year research
+brain tumor MRI analysis built around a composable pipeline (data →
+preprocess → model → calibrate → explain → evaluate), plus an optional
+quantum-vs-classical (QUBO) feature-selection ablation. It is the
+codebase for a final-year research
 proposal whose claims are pre-specified: hypotheses H1a–H3, locked
 patient-level test partitions, non-inferiority margins, and fixed
 decision rules. **The code exists to answer those hypotheses honestly —
@@ -32,11 +32,11 @@ not to maximize accuracy numbers.**
 ## Datasets & Research Constraints
 
 
-- **Approved benchmark data only**: BraTS/BraTS-GLI, TCGA-GBM/LGG, Figshare/Cheng, BraTS-PEDs (optional), and OASIS (https://sites.wustl.edu/oasisbrains/datasets/).
+- **Approved benchmark data only**: BraTS/BraTS-GLI, TCGA-GBM/LGG, Figshare/Cheng, and BraTS-PEDs (optional).
   Never add, download, or commit real patient data, raw scans, or data
   derivatives. `.gitignore` already excludes `data/raw`, `data/processed`,
   `*.nii*`, `*.dcm`, `*.mha`.
-- **The Golden Rule: Patient-Level Splitting**. Regardless of the dataset (2D slices from Figshare or 3D volumes from BraTS/TCGA/OASIS), no slices or volumes from the same patient can appear in more than one partition (Train, Validation, or Test).
+- **The Golden Rule: Patient-Level Splitting**. Regardless of the dataset (2D slices from Figshare or 3D volumes from BraTS/TCGA), no slices or volumes from the same patient can appear in more than one partition (Train, Validation, or Test).
 - **Never weaken `tests/test_data/test_splitting.py`.** It is not allowed
   to be skipped, weakened, or marked `xfail`. Every non-inferiority claim
   depends on the patient-level no-leakage guarantee it checks.
@@ -51,16 +51,16 @@ not to maximize accuracy numbers.**
 |---|---|
 | `scanvidence/` | The package. One subpackage per pipeline stage. |
 | `scanvidence/base/` | Shared Pydantic types (`ScanInput`, `DetectionResult`, `XAIResult`). |
-| `scanvidence/data/` | Loaders, dataset adapters (BraTS, OASIS, TCGA, Figshare), `splitting.py` (safety-critical). |
+| `scanvidence/data/` | Loaders, dataset adapters (BraTS, TCGA, Figshare), `splitting.py` (safety-critical). |
 | `scanvidence/preprocessing/` | SkullStripper, Normalizer, Registration, composable `Pipeline`. |
-| `scanvidence/models/` | Classification + segmentation wrappers; `TumorClassifier`, `AlzheimersClassifier`, `TumorSegmentor` re-exported at package level. |
+| `scanvidence/models/` | Classification + segmentation wrappers; `TumorClassifier` and `TumorSegmentor` re-exported at package level. |
 | `scanvidence/training/` | Segmentation training: `SegResNetB0`-compatible `BraTSPatchDataset`, Dice+CE `SegmentationLoss`, ET/TC/WT `Metrics`, `SegmentationTrainer`, `python -m scanvidence.training` CLI (overfit / pilot / train). |
 | `scanvidence/radiomics/` | PyRadiomics extraction (stub; pyradiomics is an optional extra). |
 | `scanvidence/xai/` | GradCAM, SHAPExplainer, LIMEExplainer. |
 | `scanvidence/calibration/` | TemperatureScaling, MCDropout. |
 | `scanvidence/quantum/` | QUBOSelector (stretch objective, optional extra). |
 | `scanvidence/evaluation/` | Metrics, bootstrap CIs, DeLong/McNemar tests. |
-| `scanvidence/tasks/` | `BrainTumorTask`, `AlzheimersTask` orchestrators. |
+| `scanvidence/tasks/` | `BrainTumorTask` orchestrator. |
 | `scanvidence/api/` + `scanvidence/demo/` | FastAPI + Streamlit (research demo only). |
 | `tests/` | Mirrors `scanvidence/`. |
 | `docs/ARCHITECTURE.md` | Pipeline map, subpackage → hypothesis map, evaluation protocol. |

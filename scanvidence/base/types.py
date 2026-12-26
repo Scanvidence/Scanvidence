@@ -58,7 +58,7 @@ class DetectionResult(BaseModel):
     Parameters
     ----------
     task : str
-        Task identifier (e.g., ``"brain_tumor"``, ``"alzheimers"``).
+        Task identifier (e.g., ``"brain_tumor"``).
     prediction : str
         Predicted class label.
     confidence : float

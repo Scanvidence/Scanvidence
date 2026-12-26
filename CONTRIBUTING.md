@@ -70,7 +70,7 @@ Follow the pgmpy pattern:
 
 ## What never gets committed
 
-- Raw or processed dataset files — BraTS/TCGA/ADNI/OASIS license terms
+- Raw or processed dataset files — BraTS/TCGA/Figshare license terms
   forbid redistributing raw scans, on top of the size problem. `.gitignore`
   already excludes `data/raw/` and `data/processed/`.
 - Model checkpoints — log them to W&B/MLflow instead.

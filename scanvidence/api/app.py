@@ -16,9 +16,8 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Scanvidence API",
         description=(
-            "Unified REST API for explainable, uncertainty-aware "
-            "medical imaging detection. Supports brain tumor and "
-            "Alzheimer's disease detection."
+            "REST API for explainable, uncertainty-aware brain tumor MRI "
+            "analysis and triage research."
         ),
         version="0.1.0",
     )

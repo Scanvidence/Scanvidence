@@ -1,4 +1,5 @@
-"""Classification models for brain tumor and Alzheimer's detection."""
+"""Classification models for brain tumor MRI analysis."""
 
-from .AlzheimersClassifier import AlzheimersClassifier
 from .TumorClassifier import TumorClassifier
+
+__all__ = ["TumorClassifier"]

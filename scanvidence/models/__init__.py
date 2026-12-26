@@ -7,7 +7,7 @@ what produced a given result.
 
 from .backbone import SegResNetB0
 from .base import BaseModel
-from .classification import AlzheimersClassifier, TumorClassifier
+from .classification import TumorClassifier
 from .cnn_shared import (
     B1Segmentor,
     CNNEncoder,
@@ -20,7 +20,6 @@ from .segmentation import TumorSegmentor
 __all__ = [
     "BaseModel",
     "SegResNetB0",
-    "AlzheimersClassifier",
     "TumorClassifier",
     "TumorSegmentor",
     "B1Segmentor",

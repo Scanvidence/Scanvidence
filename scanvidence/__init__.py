@@ -1,7 +1,7 @@
-"""Scanvidence: Explainable, uncertainty-aware medical imaging detection.
+"""Scanvidence: Explainable, uncertainty-aware brain tumor MRI analysis.
 
-Unified platform for brain tumor and Alzheimer's detection with
-XAI, calibration, radiomics, and quantum feature selection.
+Platform for 3D brain tumor segmentation, radiomics, explainability,
+uncertainty calibration, and quantum-vs-classical feature selection.
 
 See docs/ARCHITECTURE.md for the pipeline map and README.md for setup.
 """

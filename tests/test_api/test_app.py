@@ -30,15 +30,6 @@ def test_detect_brain_tumor_returns_detection_response(client):
     assert body["uncertainty"] is None
 
 
-def test_detect_alzheimers_returns_detection_response(client):
-    response = client.post(
-        "/api/v1/detect/alzheimers",
-        json={"task": "alzheimers", "scan_path": "subject_042.nii.gz"},
-    )
-    assert response.status_code == 200
-    assert response.json()["task"] == "AlzheimersTask"
-
-
 def test_detect_unknown_task_returns_404(client):
     response = client.post(
         "/api/v1/detect/not_a_task",

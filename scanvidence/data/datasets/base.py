@@ -8,7 +8,7 @@ class BaseDataset(ABC):
     """Abstract base class for medical imaging datasets.
 
     Each dataset adapter knows how to discover cases, resolve file paths,
-    and return metadata for a specific benchmark (BraTS, ADNI, OASIS, etc.).
+    and return metadata for a specific benchmark (BraTS, TCGA, Figshare, etc.).
 
     Parameters
     ----------

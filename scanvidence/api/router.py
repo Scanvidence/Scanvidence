@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
-from scanvidence.tasks import AlzheimersTask, BrainTumorTask
+from scanvidence.tasks import BrainTumorTask
 
 from .schemas import DetectionRequest, DetectionResponse
 
@@ -13,7 +13,6 @@ router = APIRouter(prefix="/api/v1")
 
 _TASK_REGISTRY = {
     "brain_tumor": BrainTumorTask,
-    "alzheimers": AlzheimersTask,
 }
 
 
@@ -24,7 +23,7 @@ async def detect(task_name: str, request: DetectionRequest):
     Parameters
     ----------
     task_name : str
-        One of ``"brain_tumor"`` or ``"alzheimers"``.
+        Task identifier (``"brain_tumor"``).
     request : DetectionRequest
         The scan path and task configuration.
     """
