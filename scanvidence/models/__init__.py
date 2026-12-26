@@ -5,7 +5,7 @@ hardcoded, so a training run's config file is a complete record of
 what produced a given result.
 """
 
-from .backbone import SegResNetB0
+from .backbone import SegResNetB0, SymModCBNet
 from .base import BaseModel
 from .classification import TumorClassifier
 from .cnn_shared import (
@@ -20,6 +20,7 @@ from .segmentation import TumorSegmentor
 __all__ = [
     "BaseModel",
     "SegResNetB0",
+    "SymModCBNet",
     "TumorClassifier",
     "TumorSegmentor",
     "B1Segmentor",
