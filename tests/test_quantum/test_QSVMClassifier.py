@@ -1,7 +1,20 @@
+import sys
+
 import numpy as np
 import pytest
 
 from scanvidence.quantum import QSVMClassifier
+
+
+def test_qsvm_raises_helpful_error_without_qiskit(monkeypatch):
+    monkeypatch.setitem(sys.modules, "qiskit.circuit.library", None)
+    monkeypatch.setitem(sys.modules, "qiskit.quantum_info", None)
+    with pytest.raises(ImportError, match="quantum"):
+        QSVMClassifier(n_qubits=2)
+
+    stub = QSVMClassifier.__new__(QSVMClassifier)
+    with pytest.raises(ImportError, match="quantum"):
+        stub._compute_quantum_states(np.zeros((1, 2)))
 
 
 def test_qsvm_fit_predict():
