@@ -14,13 +14,13 @@
 4. [Installation, Extras & Hardware Profiles](#4-installation-extras--hardware-profiles)
 5. [Data Governance, Frozen Manifests & Provenance Audit](#5-data-governance-frozen-manifests--provenance-audit)
 6. [Real-World Workflow Playbooks](#6-real-world-workflow-playbooks)
-   - [6.1 Scenario A — Train `B0` / `B0+` on `split_v2.json` (with PR #16 CLI Preview)](#61-scenario-a--train-b0--b0-on-split_v2json-with-pr-16-cli-preview)
+   - [6.1 Scenario A — Train `B0` / `B0+` on `split_v2.json`](#61-scenario-a--train-b0--b0-on-split_v2json)
    - [6.2 Scenario B — Full-Volume 3D Sliding-Window Inference](#62-scenario-b--full-volume-3d-sliding-window-inference)
    - [6.3 Scenario C — Calibration, Honest Uncertainty, Conformal Risk Control & OOD Gating](#63-scenario-c--calibration-honest-uncertainty-conformal-risk-control--ood-gating)
    - [6.4 Scenario D — Evaluation Metrics, Statistical Tests & Non-Inferiority Power](#64-scenario-d--evaluation-metrics-statistical-tests--non-inferiority-power)
    - [6.5 Scenario E — 3D Grad-CAM Spatial Explainability](#65-scenario-e--3d-grad-cam-spatial-explainability)
    - [6.6 Scenario F — Quantum vs. Classical Feature Selection (H3), QSVM & Dequantization](#66-scenario-f--quantum-vs-classical-feature-selection-h3-qsvm--dequantization)
-   - [6.7 Scenario G — Robustness Stress Testing, Baseline Reconciliation & `SymModCBNet` (PR #15 & PR #17 Preview)](#67-scenario-g--robustness-stress-testing-baseline-reconciliation--symmodcbnet-pr-15--pr-17-preview)
+   - [6.7 Scenario G — Robustness Stress Testing, Baseline Reconciliation & `SymModCBNet`](#67-scenario-g--robustness-stress-testing-baseline-reconciliation--symmodcbnet)
    - [6.8 Scenario H — `BrainTumorTask`, CLI, FastAPI & Local Research Workstation](#68-scenario-h--braintumortask-cli-fastapi--local-research-workstation)
    - [6.9 Scenario I — Edge Export (ONNX / Core ML)](#69-scenario-i--edge-export-onnx--core-ml)
 7. [Known Bugs, Runtime Gotchas & Quarantined Scripts/Docs](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs)
@@ -31,16 +31,16 @@
 
 ## 1. Repository State & Reader Routing
 
-### Baseline & open PR map
+### Baseline & merged PR map
 
-This guide targets **`origin/main` commit `a465450`** (PRs **#3–#14** merged) and explicitly marks preview sections for three open, unmerged PR branches that pass CI:
+This guide targets **`origin/main` commit `dabda9c`** (PRs **#3–#17** all merged):
 
-| Branch / Ref | Commit | Status | What It Adds |
+| Branch / PR | Merge Commit | Status | What It Adds |
 |---|---|---|---|
-| `origin/main` | `a465450` | **Merged** (PRs #3–#14) | Brain-tumor-only repo, `canonical_patient_id` splitting, `split_v2.json`, Phase 0 training/QUBO/XAI fixes, local server security & `--demo-mode` honesty, CI hardening, evaluation/provenance suite, calibration/UQ/CRC/OOD suite, 3D sliding-window inference & `RegionSegmentationLoss` |
-| `origin/feat/phase1-robustness-and-reconcile` | `4621ba2` | **Open PR #15** (not yet merged) | `scanvidence/robustness/` (13-corruption S1–S5 MRI stress suite) and `scripts/reconcile_baselines.py` |
-| `origin/feat/phase1-b0plus-splitv2-cli` | `b9fd8a5` | **Open PR #16** (not yet merged) | `--split-manifest`, `--cache-dir`, `--loss region_bce_dice` CLI flags, `SegmentationTrainer` region-loss validation, `configs/b0_plus.yaml` |
-| `origin/feat/phase2-symmod-cbnet-and-h3-audit` | `b47305e` | **Open PR #17** (not yet merged) | `SymModCBNet` (`2,232,326` params, `ModSpecStem`, `BiSymMFABlock`, `aux_sdf`) and import-only `scripts/dequantize_qsvm_audit.py` |
+| `origin/main` (PRs #3–#14) | `a465450` | **Merged** | Brain-tumor-only repo, `canonical_patient_id` splitting, `split_v2.json`, Phase 0 training/QUBO/XAI fixes, local server security & `--demo-mode` honesty, CI hardening, evaluation/provenance suite, calibration/UQ/CRC/OOD suite, 3D sliding-window inference & `RegionSegmentationLoss` |
+| PR #15 (`feat/phase1-robustness-and-reconcile`) | `ab85cc0` | **Merged** | `scanvidence/robustness/` (13-corruption S1–S5 MRI stress suite) and `scripts/reconcile_baselines.py` |
+| PR #16 (`feat/phase1-b0plus-splitv2-cli`) | `2bacbb1` | **Merged** | `--split-manifest`, `--cache-dir`, `--loss region_bce_dice` CLI flags, `SegmentationTrainer` region-loss validation, `configs/b0_plus.yaml` |
+| PR #17 (`feat/phase2-symmod-cbnet-and-h3-audit`) | `dabda9c` | **Merged** | `SymModCBNet` (`2,232,326` params, `ModSpecStem`, `BiSymMFABlock`, `aux_sdf`) and import-only `scripts/dequantize_qsvm_audit.py` |
 
 > **Governance note:** `DEVELOPMENT.md` is the canonical contributor reference. Where older repository files (`ARCHITECTURE.md`, `CHANGELOG.md`, `scanvidence/README.md`, `scanvidence/models/backbone/README.md`, `configs/brain_tumor.yaml`) disagree with the source code on `origin/main`, **this guide follows the verified source code and flags the drift in [Section 7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs)**.
 
@@ -49,10 +49,10 @@ This guide targets **`origin/main` commit `a465450`** (PRs **#3–#14** merged) 
 | Persona | Primary Needs | Recommended Sections |
 |---|---|---|
 | **Research Scientist / PI** | Hypothesis testing, zero-leakage protocols, reporting standards, power limits, honest negative results | [§2](#2-scientific-context-literature--statistical-power), [§5](#5-data-governance-frozen-manifests--provenance-audit), [§6.3](#63-scenario-c--calibration-honest-uncertainty-conformal-risk-control--ood-gating), [§6.4](#64-scenario-d--evaluation-metrics-statistical-tests--non-inferiority-power), [§6.6](#66-scenario-f--quantum-vs-classical-feature-selection-h3-qsvm--dequantization) |
-| **ML / Python Developer** | Exact imports, runnable training/inference loops, stub boundaries, bug workarounds, CI rules | [§3](#3-architecture-module-imports--implementation-status), [§4](#4-installation-extras--hardware-profiles), [§6.1–6.2](#61-scenario-a--train-b0--b0-on-split_v2json-with-pr-16-cli-preview), [§6.5](#65-scenario-e--3d-grad-cam-spatial-explainability), [§7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs), [§8](#8-contributor-workflow--ci-verification) |
+| **ML / Python Developer** | Exact imports, runnable training/inference loops, stub boundaries, bug workarounds, CI rules | [§3](#3-architecture-module-imports--implementation-status), [§4](#4-installation-extras--hardware-profiles), [§6.1–6.2](#61-scenario-a--train-b0--b0-on-split_v2json), [§6.5](#65-scenario-e--3d-grad-cam-spatial-explainability), [§7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs), [§8](#8-contributor-workflow--ci-verification) |
 | **Neuro-Oncology Research Collaborator** | BraTS label semantics, post-treatment caveats, honest uncertainty & OOD abstention, RANO 2.0 / AI-RANO alignment | [§2](#2-scientific-context-literature--statistical-power), [§5](#5-data-governance-frozen-manifests--provenance-audit), [§6.3](#63-scenario-c--calibration-honest-uncertainty-conformal-risk-control--ood-gating), [§6.8](#68-scenario-h--braintumortask-cli-fastapi--local-research-workstation) |
 | **Quantum / H3 Researcher** | QUBO formulation, `QSVMClassifier`, IBM Quantum evidence, exact $O(n)$ classical dequantization | [§6.6](#66-scenario-f--quantum-vs-classical-feature-selection-h3-qsvm--dequantization), [§7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs) |
-| **Reviewer / Reproducibility Auditor** | Quarantined legacy scores, manifest SHA-256 checks, fabricated script warnings, regulatory timelines | [§5](#5-data-governance-frozen-manifests--provenance-audit), [§6.7](#67-scenario-g--robustness-stress-testing-baseline-reconciliation--symmodcbnet-pr-15--pr-17-preview), [§7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs), [§9](#9-references--regulatory-identifiers) |
+| **Reviewer / Reproducibility Auditor** | Quarantined legacy scores, manifest SHA-256 checks, fabricated script warnings, regulatory timelines | [§5](#5-data-governance-frozen-manifests--provenance-audit), [§6.7](#67-scenario-g--robustness-stress-testing-baseline-reconciliation--symmodcbnet), [§7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs), [§9](#9-references--regulatory-identifiers) |
 
 ---
 
@@ -130,7 +130,7 @@ Symbols marked **`†`** are **not re-exported** in their subpackage `__init__.p
 | **Preprocessing** | `from scanvidence.preprocessing import Pipeline, BiasFieldCorrection, Normalizer, SkullStripper, Registration` | **Partial / Stub** | `BiasFieldCorrection` (SimpleITK N4ITK) is **real**; `Normalizer("nyul")` raises `NotImplementedError` & `Normalizer("zscore")` shifts background (Bug #8); `SkullStripper` and `Registration` are **stubs** |
 | **Models (3D real)** | `from scanvidence.models import SegResNetB0, B1Segmentor` | **Real** | `SegResNetB0()` = `1,599,420`; `(num_classes=3, dropout=0.1)` = `1,599,403`; `B1Segmentor()` = `2,136,628`. Spatial dims must be divisible by `2 ** len(widths) = 16` |
 | **Models (stubs)** | `from scanvidence.models import TumorClassifier, TumorSegmentor` | **Stub** | `build()` is `pass` in both wrappers (`TumorClassifier` validates `num_classes=3` glioma/meningioma/metastasis; `TumorSegmentor` awaits nnU-Net integration) |
-| **Training** | `from scanvidence.training import BraTSPatchDataset, SegmentationLoss, RegionSegmentationLoss, SegmentationTrainer, regional_dice, mean_regional_dice` | **Real** | On `origin/main`, `_validate()` uses `argmax(dim=1)` and `cli.py` lacks `--split-manifest`/`--cache-dir`/`--loss` (added in PR #16) |
+| **Training** | `from scanvidence.training import BraTSPatchDataset, SegmentationLoss, RegionSegmentationLoss, SegmentationTrainer, regional_dice, mean_regional_dice` | **Real** | PR #16 merged: supports `--split-manifest`, `--cache-dir`, `--loss region_bce_dice`, sigmoid `_validate()`, and `"scheduler"` checkpoints |
 | **Region Order** | `from scanvidence.training.Metrics import REGION_ORDER` **`†`** | **Real** | `('ET', 'TC', 'WT')` |
 | **Checkpoints** | `from scanvidence.utils.checkpoints import save_checkpoint, load_checkpoint` **`†`** | **Real** | `load_checkpoint` uses `weights_only=False` |
 | **Inference** | `from scanvidence.inference import SlidingWindow, sliding_window_predict, gaussian_importance_map_3d, postprocess_et_threshold` | **Real** | Supports `mode="softmax"` (B0) and `mode="sigmoid"` (B0+) |
@@ -140,8 +140,8 @@ Symbols marked **`†`** are **not re-exported** in their subpackage `__init__.p
 | **XAI** | `from scanvidence.xai import GradCAM, SHAPExplainer, LIMEExplainer` | **Partial** | `GradCAM` is real (see Bug #14); `SHAPExplainer` and `LIMEExplainer` are stubs returning `{"heatmap": None, "metrics": {}}` |
 | **Quantum (H3)** | `from scanvidence.quantum import QUBOSelector, QSVMClassifier, LassoSelector, RFESelector, MutualInfoSelector, MRMRSelector` | **Real (gotchas)** | `QUBOSelector` silently falls back to SA for `"qiskit"`/`"pennylane"`/`"dwave"` (Bug #12) |
 | **Task / API** | `from scanvidence.tasks import BrainTumorTask` and `from scanvidence.api import create_app` | **Real (gotchas)** | `BrainTumorTask._load_models()` uses `weights_only=True` & hardcodes `SegResNetB0()` (Bug #6); API caveats in Bug #13 |
-| **Robustness** | `from scanvidence.robustness import CorruptionSuite, CORRUPTION_NAMES, apply_corruption` | **PR #15 (open)** | 13 corruptions, severities `1..5` |
-| **Prototype Arch** | `from scanvidence.models import SymModCBNet` | **PR #17 (open)** | `2,232,326` params; 3 downsamples (`stride=8`); does **not** inherit `BaseModel` |
+| **Robustness** | `from scanvidence.robustness import CorruptionSuite, CORRUPTION_NAMES, apply_corruption` | **Real** (PR #15) | 13 corruptions, severities `1..5` |
+| **Prototype Arch** | `from scanvidence.models import SymModCBNet` | **Real** (PR #17) | `2,232,326` params; 3 downsamples (`stride=8`); does **not** inherit `BaseModel` |
 
 ---
 
@@ -256,9 +256,9 @@ print({k: int(v.sum()) for k, v in get_tumor_regions(mask).items()})
 
 ## 6. Real-World Workflow Playbooks
 
-All Python snippets in this section were executed on synthetic inputs against `origin/main` (`a465450`) — or against the named open PR worktree (`#15`, `#16`, `#17`) where explicitly labeled.
+All Python snippets in this section were executed on synthetic inputs against the merged `origin/main` codebase (`dabda9c`, PRs #3–#17).
 
-### 6.1 Scenario A — Train `B0` / `B0+` on `split_v2.json` (with PR #16 CLI Preview)
+### 6.1 Scenario A — Train `B0` / `B0+` on `split_v2.json`
 
 Two model configurations share `SegResNetB0`:
 
@@ -327,7 +327,7 @@ with tempfile.TemporaryDirectory() as td:
     assert "state_dict" in ckpt and "head.weight" in sd
 ```
 
-#### CLI recipe for `B0+` on `split_v2.json` (**PR #16 — after PR #16 merges**)
+#### CLI recipe for `B0+` on `split_v2.json` (HPC / GPU training)
 
 `configs/b0_plus.yaml` documents the canonical `B0+` training command, because **`cli.py` has no `--config` flag**:
 
@@ -342,11 +342,11 @@ python -m scanvidence.training train \
   --out-dir runs/b0-plus-seed17
 ```
 
-**`origin/main` vs. PR #16 critical caveats:**
-1. On **`origin/main`** (pre-PR #16), `cli.py` lacks `--split-manifest`, `--cache-dir`, and `--loss`, `SegmentationTrainer._validate()` also uses `logits.argmax(dim=1)` (not just `predict()`), and `save_checkpoint()` does not store `"scheduler"`. PR #16 adds sigmoid region thresholding (`probs[0]=ET`, `probs[1]=TC`, `probs[2]=WT`) to `_validate()` and saves `"scheduler"` in `save_checkpoint()`.
-2. Do **not** rely on PR #16 `overfit --loss region_bce_dice --num-classes 3`: `cli.py` unconditionally overwrites `trainer.loss_fn = SegmentationLoss(...)`, silently forces `args.epochs = max(args.epochs, 300)` and `args.lr = 3e-4`, and omits `cache_dir` in `_make_loader()` (Bug #1).
-3. PR #16 `_load_frozen_manifest()` verifies `p.with_suffix(".sha256")` (`split_v2.sha256`; checksum mismatch fails loudly), **but silently filters `if cid in by_id`** — always check `train_cases` and `val_cases` printed in `run.json` against `879` and `123` (Bug #3).
-4. `SegmentationTrainer.fit()` resets `best_dice = -1.0` on `--resume` (Bug #4), so a resumed run can overwrite an earlier better `best.pt` on its first resumed epoch. Back up `best.pt` before resuming! Note also that `pilot --resume <path>` requires an explicit path, whereas `train --resume [path]` defaults to `<out-dir>/best.pt` when omitted.
+**HPC pre-flight checklist:**
+1. Verify `split_v2.sha256` matches `data/manifests/split_v2.json`, and confirm `run.json` logs `train_cases=879` and `val_cases=123` (Bug #3).
+2. Point `--cache-dir` at fast node-local scratch (SSD/NVMe) and keep separate cache directories per BraTS release / `--remap-legacy-four` setting (Bug #5).
+3. On `origin/main` (`dabda9c`) before the companion `fix/pre-b0plus-runtime-traps` PR merges: back up `best.pt` before `--resume` (Bug #4), do not use `overfit --loss region_bce_dice` (Bug #1), and verify `train --resume` (optional path) vs. `pilot --resume <path>` (required path).
+4. Record both `split_sha256` and `ckpt_sha256` in your evaluation summary; keep the locked `test` split untouched until final evaluation.
 
 ### 6.2 Scenario B — Full-Volume 3D Sliding-Window Inference
 
@@ -562,7 +562,7 @@ From local gitignored artifacts `cache/selection_stage2.json`, `cache/quantum_ke
 | Classical RBF SVM (`quantum_kernel_results.json`) | `9` | `cv_auc = 0.4746` (`0.4229–0.5285`), `val_auc = 0.4211` | — |
 | Classical Linear SVM (`quantum_kernel_results.json`) | `9` | `cv_auc = 0.4611` (`0.4096–0.5134`), `val_auc = 0.4710` | — |
 
-> **Honest H3 finding:** Notice `rf_cv_auc (0.562) > qsvm_cv_auc (0.542)` inside `cache/models/qubo_biomarkers.json`, and `qsvm_mgmt_model` fell to `val_auc = 0.4725` (below chance) on the `val` split. Moreover, **PR #17 proves `ZZFeatureMap(reps=1, entanglement="linear")` is classically simulable in $O(n)$ per pair** — meaning it offers no exponential quantum speedup.
+> **Honest H3 finding:** Notice `rf_cv_auc (0.562) > qsvm_cv_auc (0.542)` inside `cache/models/qubo_biomarkers.json`, and `qsvm_mgmt_model` fell to `val_auc = 0.4725` (below chance) on the `val` split. Moreover, **PR #17 (`dabda9c`) proves `ZZFeatureMap(reps=1, entanglement="linear")` is classically simulable in $O(n)$ per pair** — meaning it offers no exponential quantum speedup.
 
 #### Runnable selector & QSVM example (`origin/main`)
 
@@ -598,9 +598,9 @@ print("QSVM probs shape:", qsvm.predict_proba(X[16:20, :3]).shape)
 > - **`scripts/feature_selection_qubo.py`:** Never pass `--ibm-token <literal>` on a command line — shell history and process listings expose CLI arguments. Omit `--ibm-token` to load a saved local `QiskitRuntimeService(channel="ibm_quantum")` profile (or pass secrets via environment variables).
 > - **Qiskit 1.3+:** `QSVMClassifier` currently instantiates `ZZFeatureMap` / `PauliFeatureMap` (emitting `PendingDeprecationWarning` recommending the function APIs).
 
-### 6.7 Scenario G — Robustness Stress Testing, Baseline Reconciliation & `SymModCBNet` (PR #15 & PR #17 Preview)
+### 6.7 Scenario G — Robustness Stress Testing, Baseline Reconciliation & `SymModCBNet`
 
-*(Unmerged preview branches — verify after PR #15 and PR #17 merge into `main`.)*
+*(Merged into `origin/main` via PR #15 `ab85cc0` and PR #17 `dabda9c`.)*
 
 #### PR #15: 13-corruption MRI stress suite & provenance registry
 
@@ -724,7 +724,7 @@ Security properties & honesty caveats verified live against `server.py` on `orig
 - Binds socket strictly to `127.0.0.1`, accepts loopback `Host` headers (`localhost:<port>`, `127.0.0.1:<port>`, `[::1]:<port>`), and enforces same-origin `Origin` and `Sec-Fetch-Site` on `POST`.
 - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: same-origin`, `Permissions-Policy`, and strict `Content-Security-Policy`.
 - Verified live `GET` blocks returning `404`: `/.env`, `/team-access/index.html`, `/assets/nifti/foo.nii.gz` (plus non-PNG files under `uploads/`). Note: `POST` still reads `web/assets/nifti/` server-side (`server.py:865`).
-- **Critical honesty warning:** `server.py`'s `segment_continuous_mri()` is a **heuristic saliency detector** (not `SegResNetB0`), pre-populated `PATIENT_REGISTRY` entries (`BraTS-GLI-00000/00002/00003-000`) are static showcase records, and **`GET /api/health` returns hardcoded static JSON** claiming `"platform": "Scanvidence Clinical Platform v2.0"`, `"model_weights": "Falcon7211/Scanvidence-SegResNetB0 (1.6M Params)"`, `"qpu_backend": "IBM Heron (156 Qubits, ibm_fez)"`, `"standards": ["ABDM Milestone-2", "HL7/FHIR JSON", "IBSI Radiomics", "WHO CNS5"]`, and `"average_inference_latency_seconds": 1.6` — none of which reflect live model loading, QPU connectivity, or measured latency.
+- **Critical honesty warning (`dabda9c`; `/api/health` fix in `fix/pre-b0plus-runtime-traps`):** `server.py`'s `segment_continuous_mri()` is a **heuristic saliency detector** (not `SegResNetB0`), pre-populated `PATIENT_REGISTRY` entries (`BraTS-GLI-00000/00002/00003-000`) are static showcase records, and **`GET /api/health` returns hardcoded static JSON** claiming `"platform": "Scanvidence Clinical Platform v2.0"`, `"model_weights": "Falcon7211/Scanvidence-SegResNetB0 (1.6M Params)"`, `"qpu_backend": "IBM Heron (156 Qubits, ibm_fez)"`, `"standards": ["ABDM Milestone-2", "HL7/FHIR JSON", "IBSI Radiomics", "WHO CNS5"]`, and `"average_inference_latency_seconds": 1.60` — none of which reflect live model loading, QPU connectivity, or measured latency.
 
 ### 6.9 Scenario I — Edge Export (ONNX / Core ML)
 
@@ -743,14 +743,14 @@ Both exporters currently hardcode `SegResNetB0(in_channels=4, num_classes=4)` an
 
 | # | Area | Exact Behavior / Verified Symptom | Workaround |
 |---|---|---|---|
-| **1** | **PR #16 `cli.py overfit`** | Unconditionally overwrites `trainer.loss_fn = SegmentationLoss(...)`, silently forces `epochs=max(epochs, 300)` and `lr=3e-4`, and omits `cache_dir` even with `--loss region_bce_dice --num-classes 3` | Do not use `overfit` CLI with `B0+`; test memorization programmatically with `RegionSegmentationLoss` |
-| **2** | **`SegmentationTrainer.predict()` / `_validate()`** | `predict()` always runs `logits.argmax(dim=1)` (wrong semantics `[0,1,2]` on `B0+` `[ET, TC, WT]`). On `origin/main` (pre-PR #16), `_validate()` also runs `argmax(dim=1)` | Use `sliding_window_predict(..., mode="sigmoid", num_classes=3)`; use PR #16+ for region-loss validation |
-| **3** | **PR #16 `configs/b0_plus.yaml` & manifest filter** | `cli.py` rejects `--config` (`SystemExit(2)`); `_load_frozen_manifest()` silently filters `if cid in by_id` | Pass flags explicitly; verify `train_cases`/`val_cases` in `run.json` equal `879`/`123` |
-| **4** | **`SegmentationTrainer.fit()` resume** | Resets `best_dice = -1.0` on `start_epoch > 0`, risking overwriting a better `best.pt`; `origin/main` also omits `"scheduler"` from checkpoints (fixed in PR #16) | Copy `best.pt` aside before `--resume` |
+| **1** | **`cli.py overfit`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Unconditionally overwrites `trainer.loss_fn = SegmentationLoss(...)`, silently forces `epochs=max(epochs, 300)` and `lr=3e-4`, and omits `cache_dir` even with `--loss region_bce_dice --num-classes 3` | Do not use `overfit` CLI with `B0+` on `dabda9c`; test memorization programmatically with `RegionSegmentationLoss` |
+| **2** | **`SegmentationTrainer.predict()`** | `predict()` always runs `logits.argmax(dim=1)` (wrong semantics `[0,1,2]` on `B0+` `[ET, TC, WT]`). `_validate()` supports region sigmoid thresholding since PR #16 (`2bacbb1`) | Use `sliding_window_predict(..., mode="sigmoid", num_classes=3)` |
+| **3** | **`configs/b0_plus.yaml` & manifest filter** | `cli.py` rejects `--config` (`SystemExit(2)`); `_load_frozen_manifest()` silently filters `if cid in by_id` | Pass flags explicitly; verify `train_cases`/`val_cases` in `run.json` equal `879`/`123` |
+| **4** | **`SegmentationTrainer.fit()` resume** *(fix in `fix/pre-b0plus-runtime-traps`)* | Resets `best_dice = -1.0` on `start_epoch > 0`, risking overwriting a better `best.pt` (PR #16 added `"scheduler"` checkpointing) | Copy `best.pt` aside before `--resume` |
 | **5** | **`BraTSPatchDataset`** | Raises `ValueError: low >= high` when `shape[dim] == patch_size` on background sampling; `cache_dir` does not key `remap_legacy_four` or `release` | Use `patch_size < min(shape)` or `foreground_prob=1.0`; use separate `cache_dir` per release/label mode |
-| **6** | **`BrainTumorTask`** | Uses `weights_only=True` (`UnpicklingError` on full checkpoints), hardcodes `SegResNetB0()` (`num_classes=4`), sets `patient_id = path.name` (silent median fallback on `.nii.gz` paths), skips loading voxels in `preprocess()`, pins `split_v1` QSVM SHA-256 (`eb14eeb7...`), catches bare `Exception`, outputs margin-error `1 - confidence`, and returns raw values instead of SHAP | Export pure `state_dict` for `weights_only=True`; inject `volume` + `spacing_mm` directly into `predict_segmentation()`; compute entropy via `binary_uncertainty_summary()` |
-| **7** | **`MCDropout.predict_with_uncertainty()`** | Uses `F.softmax(logits, dim=1)` for all `C > 1` (breaks `B0+` sigmoid `[ET, TC, WT]`), outputs entropy in bits `[0, log2(C)]`, and warns when `dropout=0.0` | Use only on softmax models, or call `enable_dropout_only()` + `torch.sigmoid` manually for `B0+` |
-| **8** | **`Normalizer("zscore")`** | Subtracts mean from **all** voxels including zero background (shifts background to `-mean/std`, e.g., `-5.0003` in test) | Use `BraTSPatchDataset._zscore_nonzero()` which leaves background at `0.0` |
+| **6** | **`BrainTumorTask`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Uses `weights_only=True` (`UnpicklingError` on full checkpoints), hardcodes `SegResNetB0()` (`num_classes=4`), sets `patient_id = path.name` (silent median fallback on `.nii.gz` paths), skips loading voxels in `preprocess()`, pins `split_v1` QSVM SHA-256 (`eb14eeb7...`), catches bare `Exception`, outputs margin-error `1 - confidence`, and returns raw values instead of SHAP | Export pure `state_dict` for `weights_only=True`; inject `volume` + `spacing_mm` directly into `predict_segmentation()`; compute entropy via `binary_uncertainty_summary()` |
+| **7** | **`MCDropout.predict_with_uncertainty()`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Uses `F.softmax(logits, dim=1)` for all `C > 1` (breaks `B0+` sigmoid `[ET, TC, WT]`), outputs entropy in bits `[0, log2(C)]`, and warns when `dropout=0.0` | Use only on softmax models, or call `enable_dropout_only()` + `torch.sigmoid` manually for `B0+` |
+| **8** | **`Normalizer("zscore")`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Subtracts mean from **all** voxels including zero background (shifts background to `-mean/std`, e.g., `-5.0003` in test) | Use `BraTSPatchDataset._zscore_nonzero()` which leaves background at `0.0` |
 | **9** | **`as_closest_canonical()` mismatch** | `NIfTILoader` reorients to RAS; `BraTSDataset.load_case()` and `BraTSPatchDataset._load_case()` do **not** | Verify orientation/affine consistency across cohorts before mixing loaders |
 | **10** | **`export_onnx.py` / `export_coreml.py`** | Hardcode `num_classes=4` and call `torch.load(..., weights_only=False)` | Only load trusted local checkpoints; patch `num_classes=3` for `B0+` |
 | **11** | **`OODGate.assess_volume()`** | Accepts `metadata` argument without reading it; `free_energy_score()` assumes softmax logits (not independent sigmoids) | Perform metadata/scanner checks externally; verify energy score distribution for `B0+` |
@@ -768,7 +768,7 @@ Both exporters currently hardcode `SegResNetB0(in_channels=4, num_classes=4)` an
 | `scripts/explain_predicted_masks.py` | Hardcodes `/Users/anaskhan/Downloads/predictions_challenge_val 2`, unpinned `joblib.load`, substitutes medians for 7/9 features while heuristically overwriting `MeshVolume` and `Flatness` | **Quarantined — never cite outputs** |
 | `scripts/freeze_mgmt.py` | Defaults `--split data/manifests/split_v1.json` | Pass `--split data/manifests/split_v2.json` explicitly |
 | `scripts/extract_radiomics.py` | Hardcodes dev cohort assumptions from `split_v1` | Re-audit for `split_v2.json` before reuse |
-| `scripts/train_segmentation.py` | Defaults `--split data/manifests/split_v1.json`; looks up `str(args.split) + ".sha256"` (`split_v2.json.sha256`) instead of `split_v2.sha256`, silently logging `split_hash=""` (note: unlike PR #16, exits loudly if any manifest ID is missing from `--data-root`) | Use `python -m scanvidence.training` (PR #16) |
+| `scripts/train_segmentation.py` | Defaults `--split data/manifests/split_v1.json`; looks up `str(args.split) + ".sha256"` (`split_v2.json.sha256`) instead of `split_v2.sha256`, silently logging `split_hash=""` (note: unlike `cli.py`, exits loudly if any manifest ID is missing from `--data-root`) | Use `python -m scanvidence.training` |
 | `scripts/feature_selection_qubo.py` | Exposes `--ibm-token` CLI argument (history/`ps` secret leak risk) | Use env vars / saved Qiskit profile |
 | `Dockerfile` | `CMD ["python", "-m", "scanvidence"]` omits required `detect` subcommand | Pass explicit `detect ...` args |
 | `configs/brain_tumor.yaml` | Configures `TumorClassifier` / `resnet50` / `num_classes: 4  # glioma, meningioma, pituitary, no-tumor` (contradicts both `TumorClassifier`'s `num_classes=3` pituitary-excluded contract and `BrainTumorTask`) | Use `configs/b0_plus.yaml` flags for segmentation |
