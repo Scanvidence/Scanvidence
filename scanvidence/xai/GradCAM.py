@@ -102,10 +102,9 @@ class GradCAM(BaseExplainer):
         # Forward pass
         logits = self.model(x)
 
-        # Compute class softmax probability sum for target
-        probs = F.softmax(logits, dim=1)
-        score = probs[:, target_class].sum()
-        score.backward(retain_graph=True)
+        # Compute class logit sum (pre-softmax to avoid saturation).
+        score = logits[:, target_class].sum()
+        score.backward()
 
         if self.gradients is None or self.activations is None:
             raise RuntimeError("Failed to capture gradients or activations.")
@@ -113,12 +112,12 @@ class GradCAM(BaseExplainer):
         # 3D Global Average Pooling of gradients: alpha_k = 1/Z sum(dL/dA_k)
         weights = torch.mean(self.gradients, dim=(2, 3, 4), keepdim=True)
 
-        # Weighted combination of forward activation maps
+        # Weighted combination of forward activation maps (standard ReLU; never abs()).
         cam = torch.sum(weights * self.activations, dim=1, keepdim=True)
         cam = F.relu(cam)
 
         if float(cam.detach().max()) == 0.0:
-            cam = torch.abs(torch.sum(weights * self.activations, dim=1, keepdim=True))
+            return np.zeros(tuple(x.shape[2:]), dtype=np.float32)
 
         # Upsample 3D CAM to original input dimensions (D, H, W)
         cam = F.interpolate(cam, size=x.shape[2:], mode="trilinear", align_corners=False)
