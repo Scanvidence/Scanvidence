@@ -147,9 +147,9 @@ Built by the **Scanvidence** team at Integral University, Lucknow (supervised by
 | Member | Role | GitHub |
 |---|---|---|
 | **Anas Khalid** | **Project Lead** | [@Gitanaskhan26](https://github.com/Gitanaskhan26) |
-| **Ahmad Rahman** | Core Contributor | — |
-| **Ali Hasan** | Core Contributor | — |
-| **Abdul Malik** | Core Contributor | — |
+| **Ahmad Rahman** | Core Contributor | [@AhmadR07](https://github.com/AhmadR07) |
+| **Ali Hasan** | Core Contributor | [@alihasan792](https://github.com/alihasan792) |
+| **Abdul Malik** | Core Contributor | [@abdulmalik812](https://github.com/abdulmalik812) |
 
 ---
 
