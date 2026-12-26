@@ -24,4 +24,14 @@ class Normalizer(BaseTransform):
                 array = (array - array[mask].mean()) / (array[mask].std() + 1e-8)
         elif self.method == "minmax":
             array = (array - array.min()) / (array.max() - array.min() + 1e-8)
+        elif self.method == "nyul":
+            raise NotImplementedError(
+                "Nyul histogram standardization is not implemented yet; "
+                "use method='zscore' or method='minmax'."
+            )
+        else:
+            raise ValueError(
+                f"Unknown normalization method: {self.method!r}. "
+                "Expected 'zscore', 'minmax', or 'nyul'."
+            )
         return array, metadata or {}

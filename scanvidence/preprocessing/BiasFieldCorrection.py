@@ -59,8 +59,16 @@ class BiasFieldCorrection(BaseTransform):
         # Cast to Float32 for N4 filter
         image_f32 = sitk.Cast(image_sitk, sitk.sitkFloat32)
 
-        # Generate mask using Otsu thresholding
-        mask_sitk = sitk.OtsuThreshold(image_f32, 0, 1, 200)
+        # Generate foreground mask intersected with positive brain voxels so
+        # zero-valued air background cannot distort the estimated bias field.
+        otsu_mask = sitk.OtsuThreshold(image_f32, 0, 1, 200)
+        nonzero_mask = sitk.Cast(image_f32 > 0, otsu_mask.GetPixelID())
+        mask_sitk = sitk.And(otsu_mask, nonzero_mask)
+        if sitk.GetArrayViewFromImage(mask_sitk).sum() == 0:
+            mask_sitk = nonzero_mask
+        if sitk.GetArrayViewFromImage(mask_sitk).sum() == 0:
+            metadata["n4_bias_corrected"] = False
+            return array, metadata
 
         # Shrink image and mask to speed up processing
         shrink_factor_list = [self.shrink_factor] * image_f32.GetDimension()
