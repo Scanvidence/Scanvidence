@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -58,7 +60,7 @@ class BrainTumorTask(BaseTask):
             from scanvidence.models.backbone import SegResNetB0
 
             try:
-                ckpt = torch.load(self.segmentor_path, map_location="cpu", weights_only=False)
+                ckpt = torch.load(self.segmentor_path, map_location="cpu", weights_only=True)
                 state = (
                     ckpt["state_dict"] if isinstance(ckpt, dict) and "state_dict" in ckpt else ckpt
                 )
@@ -75,7 +77,12 @@ class BrainTumorTask(BaseTask):
                 self.meta = {}
         if self.model_path.exists():
             try:
-                self.classifier = joblib.load(self.model_path)
+                # Only deserialize the reviewed local model. Check the same bytes we load.
+                with self.model_path.open("rb") as stream:
+                    model = stream.read(8 * 1024**2 + 1)
+                expected = "eb14eeb783a8c3e40d2a4683bf2a060fb6fba44efa2412b47d46605152aaf429"
+                if hashlib.sha256(model).hexdigest() == expected:
+                    self.classifier = joblib.load(io.BytesIO(model))
             except Exception:
                 self.classifier = None
 

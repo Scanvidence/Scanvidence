@@ -5,12 +5,13 @@ set -e
 
 PORT=8000
 echo "==============================================================="
-echo "   SCANVIDENCE — HYBRID QUANTUM-CLASSICAL CLINICAL PLATFORM   "
+echo "   SCANVIDENCE — MRI RESEARCH WORKSTATION   "
 echo "==============================================================="
-echo "Starting FastAPI Server on http://localhost:$PORT ..."
+echo "Starting local server on http://127.0.0.1:$PORT ..."
 echo ""
 
 # Check python environment
+cd "$(dirname "$0")"
 if [ -d ".venv" ]; then
     PYTHON_BIN=".venv/bin/python3"
 else
@@ -18,4 +19,4 @@ else
 fi
 
 # Run the server
-$PYTHON_BIN server.py
+exec "$PYTHON_BIN" server.py "$PORT"

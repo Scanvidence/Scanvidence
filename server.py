@@ -12,18 +12,31 @@ Works with pure standard library (http.server) — zero pip dependencies require
 
 from __future__ import annotations
 
+import base64
+import gzip
+import io
 import json
 import logging
+import re
+import secrets
+import shutil
+import struct
+import threading
 import time
 import urllib.parse
+import zlib
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
+
+from case_review import mask_measurements, review_series
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s")
 logger = logging.getLogger("scanvidence.server")
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
+REVIEW_IMPORTS: dict[str, dict[str, Any]] = {}
 
 PATIENT_REGISTRY = {
     "BraTS-GLI-00002-000": {
@@ -192,18 +205,14 @@ def segment_continuous_mri(arr, pixdim: tuple):
     bg_thresh = np.percentile(pos_vals, 3)
     fg = arr > bg_thresh
     fg_vals = arr[fg]
-
-    p50 = float(np.percentile(fg_vals, 50))
+    if not fg_vals.size:
+        raise ValueError("No foreground")
     p80 = float(np.percentile(fg_vals, 80))
     p90 = float(np.percentile(fg_vals, 90))
-    p95 = float(np.percentile(fg_vals, 95))
     p98 = float(np.percentile(fg_vals, 98))
 
     # Intracranial erosion (avoids superficial scalp, sinuses, and skull edge)
-    if ndi is not None:
-        parenchyma = ndi.binary_erosion(fg, iterations=4)
-    else:
-        parenchyma = fg
+    parenchyma = ndi.binary_erosion(fg, iterations=4) if ndi is not None else fg
 
     # Bilateral Hemispheric Asymmetry across sagittal plane
     arr_flip = np.flip(arr, axis=0)
@@ -225,11 +234,11 @@ def segment_continuous_mri(arr, pixdim: tuple):
             valid_labels = np.where(sizes >= 30)[0] + 1
             if len(valid_labels) > 0:
                 best_lbl = valid_labels[np.argmax(sizes[valid_labels - 1])]
-                et_mask = (labeled == best_lbl)
+                et_mask = labeled == best_lbl
 
                 for lbl in valid_labels:
                     if lbl != best_lbl:
-                        comp_mask = (labeled == lbl)
+                        comp_mask = labeled == lbl
                         c1 = np.mean(np.argwhere(et_mask), axis=0)
                         c2 = np.mean(np.argwhere(comp_mask), axis=0)
                         if np.linalg.norm(c1 - c2) < 25.0:
@@ -255,7 +264,9 @@ def segment_continuous_mri(arr, pixdim: tuple):
         if np.any(asym_score > 0):
             peak_idx = np.unravel_index(np.argmax(asym_score), arr.shape)
             gx, gy, gz = np.ogrid[:nx, :ny, :nz]
-            dist = np.sqrt((gx - peak_idx[0])**2 + (gy - peak_idx[1])**2 + (gz - peak_idx[2])**2)
+            dist = np.sqrt(
+                (gx - peak_idx[0]) ** 2 + (gy - peak_idx[1]) ** 2 + (gz - peak_idx[2]) ** 2
+            )
             mask[(dist <= 12) & parenchyma] = 2
             mask[(dist <= 8) & parenchyma] = 3
             mask[(dist <= 4) & (arr < p80) & parenchyma] = 1
@@ -263,26 +274,35 @@ def segment_continuous_mri(arr, pixdim: tuple):
     return mask
 
 
-def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.nii.gz") -> dict:
-    """Parse raw binary NIfTI bytes, extract 3D voxels, run CADt tumor detection, and render cross-sectional slices."""
-    import gzip
-    import struct
+MAX_UPLOAD = 64 * 1024**2
+MAX_VOLUME = 128 * 1024**2
+IMPORT_LOCK = threading.Lock()
+# Retain at most one companion for consecutive image + mask imports.
+LAST_IMAGE: dict[str, bytes] = {}
+SCAN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,175}\.nii(?:\.gz)?", re.ASCII | re.I)
 
+
+def read_nifti_file(path: Path) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Invalid scan")
+    with path.open("rb") as stream:
+        data = stream.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise ValueError("File too large")
+    return data
+
+
+def decode_volume(data_bytes: bytes):
     import numpy as np
-    from PIL import Image
-    try:
-        from scipy import ndimage as ndi
-    except ImportError:
-        ndi = None
 
-    out_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        (out_dir / filename).write_bytes(data_bytes)
-    except Exception:
-        pass
-
-    raw = gzip.decompress(data_bytes) if data_bytes[:2] == b"\x1f\x8b" else data_bytes
-
+    if len(data_bytes) > MAX_UPLOAD:
+        raise ValueError("File too large")
+    raw = data_bytes
+    if data_bytes[:2] == b"\x1f\x8b":
+        with gzip.GzipFile(fileobj=io.BytesIO(data_bytes)) as stream:
+            raw = stream.read(MAX_VOLUME + 1)
+        if len(raw) > MAX_VOLUME:
+            raise ValueError("Volume too large")
     if len(raw) < 348:
         raise ValueError("Invalid NIfTI file: payload smaller than 348-byte header")
 
@@ -290,13 +310,28 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
     dim = struct.unpack("<8h", hdr[40:56])
     datatype = struct.unpack("<h", hdr[70:72])[0]
     pixdim = struct.unpack("<8f", hdr[76:108])
-    vox_offset = int(struct.unpack("<f", hdr[108:112])[0])
+    offset = struct.unpack_from("<f", hdr, 108)[0]
+    if not offset.is_integer() or not 352 <= offset <= len(raw):
+        raise ValueError("Invalid voxel offset")
+    vox_offset = int(offset)
 
     nx, ny, nz = dim[1], dim[2], dim[3]
     if nx <= 0 or ny <= 0 or nz <= 0:
         raise ValueError(f"Abnormal matrix dimensions: {nx}x{ny}x{nz}")
 
     dtype_map = {2: np.uint8, 4: np.int16, 8: np.int32, 16: np.float32, 512: np.uint16}
+    if (
+        raw[:4] != struct.pack("<i", 348)
+        or raw[344:348] != b"n+1\x00"
+        or dim[0] != 3
+        or datatype not in dtype_map
+        or struct.unpack_from("<h", hdr, 72)[0] != np.dtype(dtype_map[datatype]).itemsize * 8
+        or max(nx, ny, nz) > 1024
+        or nx * ny * nz > 32_000_000
+        or not all(np.isfinite(v) and v > 0 for v in pixdim[1:4])
+        or (raw[123] & 7) not in (0, 2)
+    ):
+        raise ValueError("Unsupported NIfTI geometry")
     dt = dtype_map.get(datatype, np.uint8)
     itemsize = np.dtype(dt).itemsize
     total_voxels = nx * ny * nz
@@ -304,32 +339,50 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
     voxel_bytes = raw[vox_offset : vox_offset + total_voxels * itemsize]
     arr = np.frombuffer(voxel_bytes, dtype=dt).reshape((nx, ny, nz), order="F")
 
-    is_raw = bool(np.max(arr) > 5)
+    if not np.isfinite(arr).all():
+        raise ValueError("Nonfinite image")
+    return arr, pixdim, (raw[123] & 7) == 0
+
+
+def process_nifti_bytes(
+    data_bytes: bytes, out_dir: Path, filename: str = "scan.nii.gz", *, kind: str | None = None
+) -> dict:
+    """Parse raw binary NIfTI bytes, extract 3D voxels, run CADt tumor detection,
+    and render cross-sectional slices.
+    """
+    import numpy as np
+    from PIL import Image
+
+    try:
+        from scipy import ndimage as ndi
+    except ImportError:
+        ndi = None
+
+    if not isinstance(filename, str) or not SCAN_NAME.fullmatch(filename) or out_dir.is_symlink():
+        raise ValueError("Invalid upload path")
+    review = kind is not None
+    arr, pixdim, assumed_mm = decode_volume(data_bytes)
+    nx, ny, nz = arr.shape
+    is_raw = kind == "image" if review else bool(np.max(arr) > 5)
+    original_image = is_raw
+    if is_raw and np.unique(arr[arr > 0][:100000]).size < 2:
+        raise ValueError("Insufficient image intensity variation")
+    if not is_raw and not np.isin(arr, [0, 1, 2, 3, 4]).all():
+        raise ValueError("Unrecognized image intensity range")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    study = re.sub(
+        r"(?i)(?:[-_](?:seg|pred_seg|pred|t1c|t1n|t2w|t2f|flair))?\.nii(?:\.gz)?$", "", filename
+    )
     if is_raw:
         mask = segment_continuous_mri(arr, pixdim)
     else:
         mask = arr.copy().astype(np.uint8)
-        # Check if companion raw MRI scan exists in out_dir to use as anatomical background
-        raw_nii_files = [f for f in out_dir.glob("*.nii*") if "seg" not in f.name.lower() and f.name != filename]
-        if raw_nii_files:
-            try:
-                raw_bytes = raw_nii_files[0].read_bytes()
-                raw_decomp = gzip.decompress(raw_bytes) if raw_bytes[:2] == b"\x1f\x8b" else raw_bytes
-                r_hdr = raw_decomp[:348]
-                r_dim = struct.unpack("<8h", r_hdr[40:56])
-                r_datatype = struct.unpack("<h", r_hdr[70:72])[0]
-                r_dt = dtype_map.get(r_datatype, np.uint8)
-                r_offset = int(struct.unpack("<f", r_hdr[108:112])[0])
-                r_voxels = np.frombuffer(
-                    raw_decomp[r_offset : r_offset + r_dim[1] * r_dim[2] * r_dim[3] * np.dtype(r_dt).itemsize],
-                    dtype=r_dt,
-                ).reshape((r_dim[1], r_dim[2], r_dim[3]), order="F")
-                if r_voxels.shape == arr.shape and np.max(r_voxels) > 5:
-                    arr = r_voxels
-                    is_raw = True
-            except Exception:
-                pass
-
+        # Keep pairing local to the same scan, without persisting original volumes.
+        if not review and study in LAST_IMAGE:
+            voxels, spacing, _ = decode_volume(LAST_IMAGE[study])
+            if voxels.shape == arr.shape and spacing[1:4] == pixdim[1:4]:
+                arr = voxels
+                is_raw = True
     # Centroid: focus on detected tumor if present
     if np.any(mask > 0):
         coords = np.argwhere(mask > 0)
@@ -354,11 +407,12 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
     dz = pixdim[3] if pixdim[3] > 0 else 1.0
     v_factor = (dx * dy * dz) / 1000.0
 
-    wt_cm3 = round(wt_voxels * v_factor, 2)
-    tc_cm3 = round(tc_voxels * v_factor, 2)
-    et_cm3 = round(et_voxels * v_factor, 2)
-    ncr_cm3 = round(ncr_voxels * v_factor, 2)
-    ed_cm3 = round(ed_voxels * v_factor, 2)
+    precision = 6 if review else 2
+    wt_cm3 = round(wt_voxels * v_factor, precision)
+    tc_cm3 = round(tc_voxels * v_factor, precision)
+    et_cm3 = round(et_voxels * v_factor, precision)
+    ncr_cm3 = round(ncr_voxels * v_factor, precision)
+    ed_cm3 = round(ed_voxels * v_factor, precision)
 
     # Colorize and blend slices
     def colorize_slice(s2d, m2d):
@@ -377,15 +431,18 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
         over = raw_rgb.copy()
 
         if np.any(m2d == 1):
-            over[m2d == 1] = (0.45 * over[m2d == 1] + 0.55 * np.array([244, 63, 94])).astype(np.uint8)
+            rose = np.array([244, 63, 94])
+            over[m2d == 1] = (0.45 * over[m2d == 1] + 0.55 * rose).astype(np.uint8)
         if np.any(m2d == 2):
-            over[m2d == 2] = (0.65 * over[m2d == 2] + 0.35 * np.array([234, 179, 8])).astype(np.uint8)
+            yellow = np.array([234, 179, 8])
+            over[m2d == 2] = (0.65 * over[m2d == 2] + 0.35 * yellow).astype(np.uint8)
         if np.any(m2d >= 3):
-            over[m2d >= 3] = (0.40 * over[m2d >= 3] + 0.60 * np.array([16, 185, 129])).astype(np.uint8)
+            green = np.array([16, 185, 129])
+            over[m2d >= 3] = (0.40 * over[m2d >= 3] + 0.60 * green).astype(np.uint8)
 
         if ndi is not None:
             for lbl, col in [(1, [255, 40, 80]), (2, [250, 200, 20]), (3, [0, 240, 160])]:
-                b = (m2d == lbl)
+                b = m2d == lbl
                 if np.any(b):
                     edges = ndi.binary_dilation(b) & ~b
                     over[edges] = col
@@ -425,7 +482,13 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
         mip_rgb[mip_mask >= 3] = [16, 185, 129]
     Image.fromarray(np.rot90(mip_rgb)).save(out_dir / "3d_recon.png")
 
+    if not review:
+        LAST_IMAGE.clear()
+        if original_image:
+            LAST_IMAGE[study] = data_bytes
     return {
+        "source": "estimate" if is_raw else "import",
+        "assumed_mm": assumed_mm,
         "dimensions": [nx, ny, nz],
         "spacing": [round(dx, 2), round(dy, 2), round(dz, 2)],
         "centroid": {"x": cx, "y": cy, "z": cz},
@@ -440,26 +503,116 @@ def process_nifti_bytes(data_bytes: bytes, out_dir: Path, filename: str = "scan.
     }
 
 
+def render_import(data, folder, filename="scan.nii.gz", *, kind=None):
+    if folder.resolve().parent != WEB_DIR / "assets" / "uploads":
+        raise ValueError("Invalid upload directory")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=False)
+    try:
+        return process_nifti_bytes(data, folder, filename, kind=kind)
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+
+
 class ScanvidenceHandler(SimpleHTTPRequestHandler):
     """Custom HTTP handler for REST endpoints and static files."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
+    timeout = 30
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        port = self.server.server_port
+        allowed = {f"{name}:{port}" for name in ("localhost", "127.0.0.1", "[::1]")}
+        host = self.headers.get("Host", "").lower()
+        origins = self.headers.get_all("Origin", [])
+        if (
+            len(self.headers.get_all("Host", [])) != 1
+            or host not in allowed
+            or not self.path.startswith("/")
+            or (origins and origins != ["http://" + host])
+            or (self.command == "POST" and not origins and self.headers.get("Sec-Fetch-Mode"))
+            or (
+                self.command == "POST"
+                and self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin"
+            )
+        ):
+            self.send_error(403)
+            return False
+        return True
+
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header(
+            "Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+        )
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; "
+            "style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; "
+            "frame-ancestors 'self'; form-action 'self'",
+        )
+        if getattr(self, "private_upload", False):
+            self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def list_directory(self, path):
+        self.send_error(404)
+
+    def send_head(self):
+        try:
+            path = Path(self.translate_path(self.path)).resolve()
+            if path.is_dir():
+                path = (path / "index.html").resolve()
+            parts = tuple(part.lower() for part in path.relative_to(WEB_DIR.resolve()).parts)
+            if (
+                any(part.startswith(".") or part in {"team-access", "nifti"} for part in parts)
+                or ("uploads" in parts and path.suffix.lower() != ".png")
+                or path.suffix.lower()
+                not in {
+                    ".html",
+                    ".js",
+                    ".css",
+                    ".png",
+                    ".svg",
+                    ".jpg",
+                    ".jpeg",
+                    ".webp",
+                    ".json",
+                    ".txt",
+                    ".mp4",
+                    ".woff2",
+                    ".webm",
+                    ".ico",
+                }
+                or not path.is_file()
+            ):
+                raise ValueError
+        except (OSError, ValueError, RuntimeError):
+            self.send_error(404)
+            return None
+        self.private_upload = "uploads" in parts
+        return super().send_head()
+
     def _send_json(self, data: dict | list, status_code: int = 200):
         body = json.dumps(data, indent=2).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+    def do_OPTIONS(self) -> None:
+        """Advertise the local methods without granting cross-origin access."""
+        self.send_response(204)
+        self.send_header("Allow", "GET, HEAD, POST, OPTIONS")
         self.end_headers()
 
     def do_GET(self):
@@ -472,6 +625,13 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
         if path == "/workstation":
             self.path = "/workstation.html"
             return super().do_GET()
+
+        if path in ("/deck", "/deck.html", "/presentation", "/ppt", "/pitch", "/pitch-deck"):
+            self.send_response(301)
+            self.send_header("Location", "/research/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
 
         if path == "/benchmarks":
             self.path = "/benchmarks.html"
@@ -495,10 +655,22 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
                 }
             )
 
+        if path == "/api/review":
+            return self._send_json(
+                review_series(WEB_DIR / "assets", PATIENT_REGISTRY | REVIEW_IMPORTS)
+            )
+
+        if path.startswith("/api/review/"):
+            key = urllib.parse.unquote(path.removeprefix("/api/review/"))
+            if key in REVIEW_IMPORTS:
+                return self._send_json(REVIEW_IMPORTS[key]["measurements"])
+            return self._send_json(mask_measurements(WEB_DIR / "assets", key) or {})
+
         if path == "/api/patients":
             patients = [
                 {
                     "patient_id": pid,
+                    "uploaded": p.get("uploaded", False),
                     "abha_id": p["abha_id"],
                     "age": p["age"],
                     "gender": p["gender"],
@@ -591,82 +763,139 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
+        sizes = self.headers.get_all("Content-Length", [])
+        if (
+            self.headers.get("Transfer-Encoding")
+            or len(sizes) > 1
+            or (sizes and not re.fullmatch(r"[0-9]{1,10}", sizes[0]))
+        ):
+            return self._send_json({"error": "Invalid body length"}, 400)
+        length = int(sizes[0]) if sizes else 0
+        if length > MAX_UPLOAD:
+            return self._send_json({"error": "Upload limit is 64 MiB"}, 413)
+        if urllib.parse.urlparse(self.path).path.rstrip("/") not in {
+            "/api/upload",
+            "/api/review/import",
+        }:
+            return self.handle_post(length)
+        if not IMPORT_LOCK.acquire(blocking=False):
+            return self._send_json({"error": "Another import is in progress"}, 429)
+        try:
+            return self.handle_post(length)
+        finally:
+            IMPORT_LOCK.release()
+
+    def handle_post(self, length):
+
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path.rstrip("/")
 
-        if path == "/api/upload":
-            content_length = int(self.headers.get("Content-Length", 0))
-            raw_body = self.rfile.read(content_length)
+        if path == "/api/review/import":
+            kind = urllib.parse.parse_qs(parsed.query).get("kind", [""])[0]
+            if kind not in ("mask", "image"):
+                return self._send_json({"error": "Select an image or label mask."}, 400)
+
+            if (
+                not 0 < length <= MAX_UPLOAD
+                or self.headers.get_content_type() != "application/octet-stream"
+            ):
+                return self._send_json({"error": "Select a NIfTI file up to 64 MB."}, 400)
+            key = "IMPORT-" + secrets.token_hex(5).upper()
+            folder = WEB_DIR / "assets" / "uploads" / key
             try:
-                data = json.loads(raw_body.decode("utf-8"))
-            except Exception:
-                data = {}
+                volume = self.rfile.read(length)
+                if len(volume) != length:
+                    raise ValueError("Truncated upload")
+                result = render_import(volume, folder, kind=kind)
+            except (
+                ValueError,
+                OverflowError,
+                OSError,
+                EOFError,
+                RuntimeError,
+                ImportError,
+                IndexError,
+                zlib.error,
+            ):
+                return self._send_json(
+                    {"error": "Could not read a supported 3D NIfTI volume."}, 422
+                )
+            REVIEW_IMPORTS[key] = {
+                "review_import": True,
+                "slice_base": folder.relative_to(WEB_DIR).as_posix(),
+                "centroid": result["centroid"],
+                "mask_only": result["source"] == "import",
+                "measurements": result,
+            }
+            return self._send_json({"id": key})
 
-            filename = data.get("filename", "uploaded_scan.nii.gz")
-            filesize = data.get("filesize", len(raw_body))
-            modality = data.get("modality", "Multi-Parametric 3D MRI")
-            patient_age = int(data.get("age", 54))
-            patient_gender = data.get("gender", "Male")
-            content_base64 = data.get("content_base64")
-
-            safe_name = "".join(c for c in filename.split(".")[0] if c.isalnum() or c in "-_")[:20]
-            new_pid = f"CASE-{safe_name.upper()}" if safe_name else f"CASE-{int(time.time())}"
+        if path == "/api/upload":
+            if self.headers.get_content_type() != "application/json":
+                return self._send_json({"error": "Expected application/json"}, 415)
+            try:
+                body = self.rfile.read(length)
+                if len(body) != length:
+                    raise ValueError
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise ValueError
+                filename = data.get("filename", "uploaded_scan.nii.gz")
+                if not isinstance(filename, str) or not SCAN_NAME.fullmatch(filename):
+                    raise ValueError
+                modality = data.get("modality", "Multi-Parametric 3D MRI")
+                patient_age = int(data.get("age", 54))
+                patient_gender = data.get("gender", "Male")
+                if not 0 <= patient_age <= 130 or not all(
+                    isinstance(v, str) and len(v) <= 128 for v in (modality, patient_gender)
+                ):
+                    raise ValueError
+                if "content_base64" in data:
+                    payload = data["content_base64"]
+                    if not isinstance(payload, str):
+                        raise ValueError
+                    if payload.startswith("data:"):
+                        payload = payload.split(",", 1)[1]
+                    nifti_data = base64.b64decode(payload, validate=True)
+                else:
+                    source = WEB_DIR / "assets" / "nifti" / filename
+                    if source.resolve().parent != WEB_DIR / "assets" / "nifti":
+                        raise ValueError
+                    nifti_data = read_nifti_file(source)
+            except (
+                ValueError,
+                TypeError,
+                OSError,
+                IndexError,
+                OverflowError,
+                RecursionError,
+                RuntimeError,
+            ):
+                return self._send_json({"error": "Invalid scan upload"}, 400)
+            filesize = len(nifti_data)
+            new_pid = "CASE-" + secrets.token_hex(10).upper()
             out_dir = WEB_DIR / "assets" / "uploads" / new_pid
-
-            nifti_data = None
-            if content_base64:
-                import base64
-
-                try:
-                    # Strip data URL prefix if present
-                    if "," in content_base64:
-                        content_base64 = content_base64.split(",")[1]
-                    nifti_data = base64.b64decode(content_base64)
-                except Exception as e:
-                    logger.warning("Could not decode base64: %s", e)
-            elif (WEB_DIR / "assets" / "nifti" / filename).exists():
-                with open(WEB_DIR / "assets" / "nifti" / filename, "rb") as f:
-                    nifti_data = f.read()
-
-            slice_base = None
-            if nifti_data and len(nifti_data) > 100:
-                try:
-                    parsed_res = process_nifti_bytes(nifti_data, out_dir, filename)
-                    wt_vol = parsed_res["volumes_cm3"]["wt"]
-                    tc_vol = parsed_res["volumes_cm3"]["tc"]
-                    et_vol = parsed_res["volumes_cm3"]["et"]
-                    ncr_vol = parsed_res["volumes_cm3"]["ncr"]
-                    ed_vol = parsed_res["volumes_cm3"]["ed"]
-                    cz = parsed_res["centroid"]["z"]
-                    cy = parsed_res["centroid"]["y"]
-                    cx = parsed_res["centroid"]["x"]
-                    slice_ranges = parsed_res["slice_ranges"]
-                    slice_base = f"assets/uploads/{new_pid}"
-                    ncr_ratio = round((ncr_vol / tc_vol * 100.0), 1) if tc_vol > 0 else 30.0
-                    et_ratio = round((et_vol / tc_vol * 100.0), 1) if tc_vol > 0 else 70.0
-                    logger.info(
-                        "Successfully processed real NIfTI: %s (WT: %s cm3)",
-                        filename,
-                        wt_vol,
-                    )
-                except Exception as e:
-                    logger.error("Error in real NIfTI processing: %s", e)
-                    nifti_data = None
-
-            if not nifti_data or slice_base is None:
-                import hashlib
-
-                h = int(hashlib.md5(filename.encode("utf-8")).hexdigest()[:6], 16)
-                wt_vol = round(75.0 + (h % 650) / 10.0, 2)
-                ncr_ratio = round(28.0 + (h % 180) / 10.0, 1)
-                tc_vol = round(wt_vol * 0.28, 2)
-                ncr_vol = round(tc_vol * (ncr_ratio / 100.0), 2)
-                et_vol = round(tc_vol - ncr_vol, 2)
-                ed_vol = round(wt_vol - tc_vol, 2)
-                et_ratio = round((et_vol / tc_vol) * 100.0, 1)
-                cz, cy, cx = 79, 95, 140
-                slice_ranges = {"z": [54, 104], "y": [70, 120], "x": [115, 165]}
-                slice_base = None
+            try:
+                result = render_import(nifti_data, out_dir, filename)
+            except (
+                ValueError,
+                OverflowError,
+                OSError,
+                EOFError,
+                RuntimeError,
+                ImportError,
+                IndexError,
+                zlib.error,
+            ):
+                return self._send_json({"error": "Invalid NIfTI volume"}, 422)
+            volumes = result["volumes_cm3"]
+            wt_vol, tc_vol, et_vol, ncr_vol, ed_vol = (
+                volumes[k] for k in ("wt", "tc", "et", "ncr", "ed")
+            )
+            cz, cy, cx = (result["centroid"][k] for k in "zyx")
+            slice_ranges = result["slice_ranges"]
+            slice_base = f"assets/uploads/{new_pid}"
+            ncr_ratio = round(ncr_vol / tc_vol * 100, 1) if tc_vol else 0
+            et_ratio = round(et_vol / tc_vol * 100, 1) if tc_vol else 0
 
             import math
 
@@ -713,6 +942,7 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
 
             PATIENT_REGISTRY[new_pid] = {
                 "patient_id": new_pid,
+                "uploaded": True,
                 "abha_id": abha_num,
                 "age": patient_age,
                 "gender": patient_gender,
@@ -804,10 +1034,11 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
         return self._send_json({"error": "Endpoint not found"}, 404)
 
 
-def run(port: int = 8000):
-    server_address = ("0.0.0.0", port)
+def run(port: int = 8000) -> None:
+    """Serve the research workstation on the local computer only."""
+    server_address = ("127.0.0.1", port)
     httpd = ThreadingHTTPServer(server_address, ScanvidenceHandler)
-    logger.info("Scanvidence Clinical Platform live at http://localhost:%d", port)
+    logger.info("Scanvidence research workstation live at http://127.0.0.1:%d", port)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
