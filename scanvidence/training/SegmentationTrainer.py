@@ -21,7 +21,7 @@ from torch import Tensor, nn
 from torch.nn.utils import clip_grad_norm_
 
 from .base import BaseTrainer, RunHistory
-from .Loss import SegmentationLoss
+from .Loss import RegionSegmentationLoss, SegmentationLoss
 from .Metrics import mean_regional_dice
 
 CHECKPOINT_NAME = "best.pt"
@@ -57,10 +57,17 @@ class SegmentationTrainer(BaseTrainer):
         self.amp = bool(self.config.get("amp", True))
         self.grad_accum_steps = int(self.config.get("grad_accum_steps", 8))
         self.max_grad_norm = float(self.config.get("max_grad_norm", 1.0))
-        self.loss_fn = SegmentationLoss(
-            dice_weight=float(self.config.get("dice_weight", 1.0)),
-            ce_weight=float(self.config.get("ce_weight", 1.0)),
-        )
+        self.loss_fn: nn.Module
+        if self.config.get("loss", "ce_dice") == "region_bce_dice":
+            self.loss_fn = RegionSegmentationLoss(
+                dice_weight=float(self.config.get("dice_weight", 1.0)),
+                bce_weight=float(self.config.get("ce_weight", 1.0)),
+            )
+        else:
+            self.loss_fn = SegmentationLoss(
+                dice_weight=float(self.config.get("dice_weight", 1.0)),
+                ce_weight=float(self.config.get("ce_weight", 1.0)),
+            )
         self.optimizer = torch.optim.AdamW(
             self.model.parameters(), lr=self.lr, weight_decay=self.weight_decay
         )
@@ -245,7 +252,14 @@ class SegmentationTrainer(BaseTrainer):
                 with torch.autocast("cuda", enabled=self.use_amp):
                     logits = self.model(x)
                     loss = self.loss_fn(logits, y)
-                pred = logits.argmax(dim=1).squeeze(0).cpu().numpy()
+                if isinstance(self.loss_fn, RegionSegmentationLoss):
+                    probs = torch.sigmoid(logits).squeeze(0).cpu().numpy()
+                    pred = np.zeros(probs.shape[1:], dtype=np.int64)
+                    pred[probs[2] > 0.5] = 2
+                    pred[probs[1] > 0.5] = 1
+                    pred[probs[0] > 0.5] = 3
+                else:
+                    pred = logits.argmax(dim=1).squeeze(0).cpu().numpy()
                 target = y.squeeze(0).cpu().numpy()
                 for region in ("ET", "TC", "WT"):
                     dice_sums[region] += mean_regional_dice(pred, target, (region,))

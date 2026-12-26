@@ -74,6 +74,22 @@ def _build_parser() -> argparse.ArgumentParser:
     parent.add_argument("--lr", type=float, default=1e-4)
     parent.add_argument("--cosine-lr", action="store_true", default=False)
     parent.add_argument("--weight-decay", type=float, default=1e-5)
+    parent.add_argument(
+        "--split-manifest",
+        default=None,
+        help="Optional frozen split manifest JSON (e.g. data/manifests/split_v2.json).",
+    )
+    parent.add_argument(
+        "--cache-dir",
+        default=None,
+        help="Optional .npy cache directory for fast repeated patch epochs.",
+    )
+    parent.add_argument(
+        "--loss",
+        choices=["ce_dice", "region_bce_dice"],
+        default="ce_dice",
+        help="Segmentation loss ('region_bce_dice' expects num_classes=3: ET, TC, WT).",
+    )
     parent.add_argument("--seed", type=int, default=DEFAULT_SEED)
     parent.add_argument("--workers", type=int, default=2, help="DataLoader workers.")
     parent.add_argument("--out-dir", default="runs/b0", help="Checkpoints + run.json.")
@@ -201,6 +217,7 @@ def _make_loader(
     foreground_prob: float,
     remap_legacy_four: bool,
     use_cuda: bool,
+    cache_dir: str | None = None,
 ) -> DataLoader:
     dataset = BraTSPatchDataset(
         records,
@@ -209,6 +226,7 @@ def _make_loader(
         seed=seed,
         augment=augment,
         remap_legacy_four=remap_legacy_four,
+        cache_dir=cache_dir,
     )
     generator = torch.Generator().manual_seed(seed)
     return DataLoader(
@@ -221,25 +239,60 @@ def _make_loader(
     )
 
 
+def _load_frozen_manifest(
+    manifest_path: str | Path, records: list[dict]
+) -> tuple[list[dict], list[dict], str]:
+    """Load train/val records strictly from a frozen split manifest JSON."""
+    import json
+
+    p = Path(manifest_path)
+    if not p.is_file():
+        raise ValueError(f"Split manifest not found: {p}")
+    blob = p.read_bytes()
+    sha256 = hashlib.sha256(blob).hexdigest()
+    sha_file = p.with_suffix(".sha256")
+    if sha_file.is_file():
+        expected = sha_file.read_text().strip()
+        if sha256 != expected:
+            raise ValueError(f"Split manifest checksum mismatch for {p}: {sha256} != {expected}")
+    manifest = json.loads(blob.decode("utf-8"))
+    by_id = {str(r["patient_id"]): r for r in records}
+    train = [by_id[cid] for cid in manifest.get("train", []) if cid in by_id]
+    val = [by_id[cid] for cid in manifest.get("val", []) if cid in by_id]
+    cal = [by_id[cid] for cid in manifest.get("calibration", []) if cid in by_id]
+    test = [by_id[cid] for cid in manifest.get("test", []) if cid in by_id]
+    assert_no_leakage(train, val, cal, test)
+    return train, val, sha256
+
+
 def _run_common(
     args: argparse.Namespace, records: list[dict]
 ) -> tuple[dict[str, Any], list[dict], list[dict]]:
-    """Shared: split, hash, log; returns (run metadata, train, val)."""
-    train, val, test = patient_level_split(
-        records, ratios=(1.0 - args.val_frac, args.val_frac, 0.0), seed=args.seed
-    )
-    assert_no_leakage(train, val, test)
+    """Shared: load frozen manifest or split, hash, log; returns (run metadata, train, val)."""
+    manifest_path = getattr(args, "split_manifest", None)
+    manifest_sha = ""
+    if manifest_path:
+        train, val, manifest_sha = _load_frozen_manifest(manifest_path, records)
+        ratios: list[float] = []
+    else:
+        train, val, test = patient_level_split(
+            records, ratios=(1.0 - args.val_frac, args.val_frac, 0.0), seed=args.seed
+        )
+        assert_no_leakage(train, val, test)
+        ratios = [round(1.0 - args.val_frac, 4), args.val_frac, 0.0]
     return (
         {
             "cmd": " ".join(sys.argv[1:]),
             "seed": args.seed,
             "split": {
-                "ratios": [round(1.0 - args.val_frac, 4), args.val_frac, 0.0],
+                "manifest": str(manifest_path) if manifest_path else None,
+                "split_sha256": manifest_sha,
+                "ratios": ratios,
                 "train_cases": len(train),
                 "val_cases": len(val),
                 "train_hash": _partition_hashes(train),
                 "val_hash": _partition_hashes(val),
-                "commit_me_when_frozen": True,
+                "commit_me_when_frozen": not bool(manifest_path),
             },
         },
         train,
@@ -275,6 +328,7 @@ def _build_model_and_trainer(
             "max_grad_norm": args.max_grad_norm,
             "patch_size": args.patch,
             "foreground_prob": args.foreground_prob,
+            "loss": getattr(args, "loss", "ce_dice"),
             "run_meta": run_meta,
         },
     )
@@ -382,6 +436,7 @@ def _run(args: argparse.Namespace) -> int:
             foreground_prob=args.foreground_prob,
             remap_legacy_four=args.remap_legacy_four,
             use_cuda=use_cuda,
+            cache_dir=getattr(args, "cache_dir", None),
         )
         val_loader = _make_loader(
             val,
@@ -393,6 +448,7 @@ def _run(args: argparse.Namespace) -> int:
             foreground_prob=0.3,
             remap_legacy_four=args.remap_legacy_four,
             use_cuda=use_cuda,
+            cache_dir=getattr(args, "cache_dir", None),
         )
 
     run_meta["hardware"] = _hardware_info()
