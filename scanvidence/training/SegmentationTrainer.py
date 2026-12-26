@@ -122,6 +122,8 @@ class SegmentationTrainer(BaseTrainer):
         epochs: int,
         *,
         start_epoch: int = 0,
+        initial_best_dice: float = -1.0,
+        initial_best_epoch: int = -1,
         out_dir: str | Path | None = None,
         log_every: int = 20,
         profile_steps: int = 0,
@@ -138,6 +140,11 @@ class SegmentationTrainer(BaseTrainer):
             Target final epoch number.
         start_epoch : int
             Last completed epoch when resuming from a checkpoint.
+        initial_best_dice : float
+            Best validation Dice from the resumed checkpoint so a worse
+            resumed epoch cannot overwrite a superior ``best.pt``.
+        initial_best_epoch : int
+            Epoch index associated with ``initial_best_dice``.
         out_dir : str, Path or None
             Where to write ``best.pt``, ``run.json`` and the metrics log.
             If None, checkpoints and logs are skipped.
@@ -157,8 +164,8 @@ class SegmentationTrainer(BaseTrainer):
             out_dir.mkdir(parents=True, exist_ok=True)
 
         history = RunHistory()
-        best_dice = -1.0
-        best_epoch = -1
+        best_dice = float(initial_best_dice)
+        best_epoch = int(initial_best_epoch)
 
         loader_iter = iter(train_loader)
         if profile_steps > 0:

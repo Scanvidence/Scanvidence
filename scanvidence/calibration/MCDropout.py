@@ -41,11 +41,19 @@ class MCDropout(BaseCalibrator):
     aleatoric (expected entropy) and epistemic (mutual information) terms.
     """
 
-    def __init__(self, model: Any = None, n_samples: int = 30) -> None:
+    def __init__(
+        self,
+        model: Any = None,
+        n_samples: int = 30,
+        mode: str = "softmax",
+    ) -> None:
         super().__init__(model)
         if n_samples < 2:
             raise ValueError(f"n_samples must be >= 2, got {n_samples}")
+        if mode not in {"softmax", "sigmoid"}:
+            raise ValueError(f"mode must be 'softmax' or 'sigmoid', got {mode!r}")
         self.n_samples = int(n_samples)
+        self.mode = mode
 
     def fit(self, logits: Any, labels: Any) -> None:
         """No fitting needed for MC-Dropout."""
@@ -73,14 +81,12 @@ class MCDropout(BaseCalibrator):
             )
 
         prob_passes: list[np.ndarray] = []
+        use_sigmoid = False
         with torch.no_grad():
             for _ in range(self.n_samples):
                 logits = self.model(x)
-                probs = (
-                    torch.sigmoid(logits)
-                    if logits.ndim == 1 or logits.shape[1] == 1
-                    else F.softmax(logits, dim=1)
-                )
+                use_sigmoid = self.mode == "sigmoid" or logits.ndim == 1 or logits.shape[1] == 1
+                probs = torch.sigmoid(logits) if use_sigmoid else F.softmax(logits, dim=1)
                 prob_passes.append(probs.detach().cpu().numpy())
 
         self.model.eval()
@@ -89,7 +95,7 @@ class MCDropout(BaseCalibrator):
         epistemic_var = np.var(stack, axis=0)
 
         eps = 1e-12
-        if mean_probs.ndim == 1 or (mean_probs.ndim >= 2 and mean_probs.shape[1] == 1):
+        if use_sigmoid:
             p_bar = np.clip(mean_probs, eps, 1.0 - eps)
             p_s = np.clip(stack, eps, 1.0 - eps)
             pred_entropy = -(p_bar * np.log2(p_bar) + (1.0 - p_bar) * np.log2(1.0 - p_bar))
@@ -102,6 +108,7 @@ class MCDropout(BaseCalibrator):
 
         mutual_info = np.maximum(0.0, pred_entropy - exp_entropy)
         return {
+            "mode": "sigmoid" if use_sigmoid else "softmax",
             "mean_probs": mean_probs,
             "epistemic_variance": epistemic_var,
             "predictive_entropy": pred_entropy,

@@ -646,17 +646,15 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
             return self._send_json(
                 {
                     "status": "ONLINE",
-                    "platform": "Scanvidence Clinical Platform v2.0",
-                    "device": "Edge Workstation (ONNX / MPS / CUDA)",
-                    "model_weights": "Falcon7211/Scanvidence-SegResNetB0 (1.6M Params)",
-                    "qpu_backend": "IBM Heron (156 Qubits, ibm_fez)",
-                    "standards": [
-                        "ABDM Milestone-2",
-                        "HL7/FHIR JSON",
-                        "IBSI Radiomics",
-                        "WHO CNS5",
-                    ],
-                    "average_inference_latency_seconds": 1.60,
+                    "platform": "Scanvidence Local Research Workstation",
+                    "research_only": True,
+                    "demo_mode": DEMO_MODE,
+                    "bind_scope": "loopback_only",
+                    "segmentation_backend": "heuristic_local_preview",
+                    "model_weights_loaded": False,
+                    "qpu_connected": False,
+                    "average_inference_latency_seconds": None,
+                    "registered_cases": len(PATIENT_REGISTRY) + len(REVIEW_IMPORTS),
                 }
             )
 
