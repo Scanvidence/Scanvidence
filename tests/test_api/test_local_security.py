@@ -198,3 +198,18 @@ def test_upload_and_infer_gate_synthetic_molecular_outputs(local, monkeypatch):
     assert demo_body["is_demo_estimate"] is True
     assert demo_body["results"]["molecular_profile"]["source"] == "synthetic_demo_heuristic"
     assert demo_body["results"]["clinical_triage"]["abdm_sync_status"] == "DEMO_SIMULATED"
+
+
+def test_health_endpoint_reports_honest_local_state(local, monkeypatch):
+    monkeypatch.setattr(server, "DEMO_MODE", False)
+    status, data = local("/api/health", method="GET")
+    assert status == 200
+    body = json.loads(data)
+    assert body["research_only"] is True
+    assert body["demo_mode"] is False
+    assert body["bind_scope"] == "loopback_only"
+    assert body["model_weights_loaded"] is False
+    assert body["qpu_connected"] is False
+    assert body["average_inference_latency_seconds"] is None
+    assert "ibm_fez" not in json.dumps(body)
+    assert "Clinical Platform" not in json.dumps(body)

@@ -42,7 +42,7 @@ from scanvidence.data import assert_no_leakage, patient_level_split
 from scanvidence.data.datasets import BraTSDataset
 from scanvidence.models.backbone import SegResNetB0
 from scanvidence.training.BraTSPatchDataset import BraTSPatchDataset
-from scanvidence.training.Loss import SegmentationLoss
+from scanvidence.training.Loss import RegionSegmentationLoss, SegmentationLoss
 from scanvidence.training.SegmentationTrainer import SegmentationTrainer
 
 ENV_DATA_ROOT = "BRATS_DATA_ROOT"
@@ -124,7 +124,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
 
     overfit = sub.add_parser("overfit", parents=[parent], help="2-case overfit gate.")
-    overfit.add_argument("--epochs", type=int, default=60)
+    overfit.add_argument("--epochs", type=int, default=300)
     overfit.add_argument(
         "--overfit-dice",
         type=float,
@@ -303,6 +303,11 @@ def _run_common(
 def _build_model_and_trainer(
     args: argparse.Namespace, run_meta: dict
 ) -> tuple[SegResNetB0, SegmentationTrainer]:
+    loss_name = getattr(args, "loss", "ce_dice")
+    if loss_name == "region_bce_dice" and args.num_classes != 3:
+        raise ValueError(
+            f"--loss region_bce_dice requires --num-classes 3 (ET, TC, WT), got {args.num_classes}"
+        )
     widths = tuple(int(w) for w in args.widths.split(","))
     model = SegResNetB0(
         in_channels=4,
@@ -328,18 +333,26 @@ def _build_model_and_trainer(
             "max_grad_norm": args.max_grad_norm,
             "patch_size": args.patch,
             "foreground_prob": args.foreground_prob,
-            "loss": getattr(args, "loss", "ce_dice"),
+            "loss": loss_name,
             "run_meta": run_meta,
         },
     )
     if args.command == "overfit":
-        # Overfit gate must keep gradients on minority classes to verify memorization.
-        trainer.loss_fn = SegmentationLoss(
-            dice_weight=1.0,
-            ce_weight=0.5,
-            smooth=1e-5,
-            ignore_empty_classes=False,
-        )
+        # Overfit gate must keep gradients on minority classes/regions to verify memorization.
+        if loss_name == "region_bce_dice":
+            trainer.loss_fn = RegionSegmentationLoss(
+                dice_weight=1.0,
+                bce_weight=0.5,
+                smooth=1e-5,
+                ignore_empty_regions=False,
+            )
+        else:
+            trainer.loss_fn = SegmentationLoss(
+                dice_weight=1.0,
+                ce_weight=0.5,
+                smooth=1e-5,
+                ignore_empty_classes=False,
+            )
     return model, trainer
 
 
@@ -388,8 +401,6 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "overfit":
         train = sorted(train, key=lambda r: r["patient_id"])[:2]
         val = []
-        args.epochs = max(args.epochs, 300)
-        args.lr = 3e-4
         print(f"overfit gate: training on {len(train)} cases only.")
     elif args.max_cases:
         train = train[: args.max_cases]
@@ -413,6 +424,7 @@ def _run(args: argparse.Namespace) -> int:
             foreground_prob=1.0,
             remap_legacy_four=args.remap_legacy_four,
             use_cuda=use_cuda,
+            cache_dir=getattr(args, "cache_dir", None),
         )
         val_loader = _make_loader(
             train,
@@ -424,6 +436,7 @@ def _run(args: argparse.Namespace) -> int:
             foreground_prob=1.0,
             remap_legacy_four=args.remap_legacy_four,
             use_cuda=use_cuda,
+            cache_dir=getattr(args, "cache_dir", None),
         )
     else:
         train_loader = _make_loader(
@@ -478,15 +491,22 @@ def _run(args: argparse.Namespace) -> int:
         if isinstance(ckpt.get("rng"), dict):
             set_rng_states(ckpt["rng"])
         start_epoch = int(ckpt.get("epoch", 0))
+        raw_best = ckpt.get("best_val_dice")
+        initial_best_dice = float(raw_best) if raw_best is not None else -1.0
+        initial_best_epoch = start_epoch if raw_best is not None else -1
         print(f"Resuming after epoch {start_epoch} (next: {start_epoch + 1})")
     else:
         start_epoch = 0
+        initial_best_dice = -1.0
+        initial_best_epoch = -1
 
     history = trainer.fit(
         train_loader=train_loader,
         val_loader=val_loader,
         epochs=args.epochs,
         start_epoch=start_epoch,
+        initial_best_dice=initial_best_dice,
+        initial_best_epoch=initial_best_epoch,
         out_dir=out_dir,
         log_every=args.log_every,
         profile_steps=args.profile_steps,

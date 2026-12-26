@@ -1,5 +1,7 @@
 """Intensity normalization for MRI volumes."""
 
+import numpy as np
+
 from .base import BaseTransform
 
 
@@ -21,7 +23,14 @@ class Normalizer(BaseTransform):
         if self.method == "zscore":
             mask = array > 0
             if mask.any():
-                array = (array - array[mask].mean()) / (array[mask].std() + 1e-8)
+                # Normalize positive brain voxels only; leave background/non-positive voxels intact.
+                out = (
+                    array.copy()
+                    if np.issubdtype(array.dtype, np.floating)
+                    else array.astype(np.float32, copy=True)
+                )
+                out[mask] = (out[mask] - out[mask].mean()) / (out[mask].std() + 1e-8)
+                array = out
         elif self.method == "minmax":
             array = (array - array.min()) / (array.max() - array.min() + 1e-8)
         elif self.method == "nyul":
