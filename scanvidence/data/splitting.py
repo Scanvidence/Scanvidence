@@ -11,7 +11,21 @@ green; that test is not allowed to be skipped, weakened, or marked xfail.
 from __future__ import annotations
 
 import random
+import re
 from collections import defaultdict
+
+_BRATS_LONGITUDINAL_RE = re.compile(r"^(BraTS-[A-Za-z]+-\d+)-\d{3}$")
+
+
+def canonical_patient_id(case_id: str) -> str:
+    """Return the canonical patient ID by stripping BraTS timepoint suffixes.
+
+    For example, ``"BraTS-GLI-00477-000"`` and ``"BraTS-GLI-00477-001"`` both
+    map to ``"BraTS-GLI-00477"`` so longitudinal follow-up scans are always
+    kept in the same partition. Non-BraTS identifiers are returned unchanged.
+    """
+    match = _BRATS_LONGITUDINAL_RE.match(case_id)
+    return match.group(1) if match else case_id
 
 
 def patient_level_split(
@@ -54,7 +68,7 @@ def patient_level_split(
     for r in records:
         if patient_key not in r:
             raise ValueError(f"record missing '{patient_key}': {r}")
-        by_patient[r[patient_key]].append(r)
+        by_patient[canonical_patient_id(str(r[patient_key]))].append(r)
 
     # Sort first so the shuffle below is deterministic across platforms,
     # then shuffle with the given seed.
@@ -83,7 +97,7 @@ def assert_no_leakage(*partitions: list[dict], patient_key: str = "patient_id") 
     not just a test-suite check — so a leaking split fails loudly instead
     of silently inflating a reported metric.
     """
-    id_sets = [{r[patient_key] for r in part} for part in partitions]
+    id_sets = [{canonical_patient_id(str(r[patient_key])) for r in part} for part in partitions]
     for i in range(len(id_sets)):
         for j in range(i + 1, len(id_sets)):
             overlap = id_sets[i] & id_sets[j]
