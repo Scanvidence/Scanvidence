@@ -137,3 +137,32 @@ def test_scan_scope():
             ).status_code
             == 400
         )
+
+
+def test_classifier_rejects_untrusted_model_bytes(tmp_path):
+    from scanvidence.tasks import BrainTumorTask
+
+    fake_model = tmp_path / "untrusted.joblib"
+    fake_model.write_bytes(b"not-the-reviewed-model")
+    task = BrainTumorTask(
+        segmentor_path=tmp_path / "missing.pt",
+        model_path=fake_model,
+        meta_path=tmp_path / "missing.json",
+    )
+    assert task.classifier is None
+
+
+def test_segmentor_loads_with_weights_only(tmp_path):
+    import torch
+
+    from scanvidence.models.backbone import SegResNetB0
+    from scanvidence.tasks import BrainTumorTask
+
+    ckpt = tmp_path / "dummy.pt"
+    torch.save(SegResNetB0().state_dict(), ckpt)
+    task = BrainTumorTask(
+        segmentor_path=ckpt,
+        model_path=tmp_path / "missing.joblib",
+        meta_path=tmp_path / "missing.json",
+    )
+    assert task.segmentor is not None

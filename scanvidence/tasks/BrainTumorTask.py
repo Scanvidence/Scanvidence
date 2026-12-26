@@ -96,8 +96,7 @@ class BrainTumorTask(BaseTask):
         }
 
     def predict_segmentation(self, preprocessed: dict[str, Any]) -> dict[str, Any]:
-        """Predict 3D tumor sub-regions (WT, TC, ET) via SegResNetB0."""
-        # Returns segmented compartment status and model metadata
+        """Return segmentation metadata (placeholder stub until sliding-window Phase 1)."""
         return {
             "model": "SegResNetB0",
             "checkpoint": str(self.segmentor_path),
@@ -165,22 +164,21 @@ class BrainTumorTask(BaseTask):
         }
 
     def explain(self, preprocessed: dict[str, Any], prediction: dict[str, Any]) -> list[XAIResult]:
-        """Generate SHAP biomarker feature attribution for the patient."""
+        """Return raw biomarker values used by the classifier (not Shapley attributions)."""
         feats = prediction.get("features_used", [])
         values = prediction.get("feature_values", [])
 
-        # Format top driving biomarkers
-        attributions = {}
+        formatted_values = {}
         if feats and values:
             for f, v in zip(feats, values, strict=False):
                 clean_f = f.replace("__original_", ": ").replace("_", " ")
-                attributions[clean_f] = round(float(v), 4)
+                formatted_values[clean_f] = round(float(v), 4)
 
         return [
             XAIResult(
-                method="SHAP_QuantumBiomarkers",
+                method="Raw_Biomarker_Values",
                 heatmap=None,
-                metrics=attributions,
+                metrics=formatted_values,
             )
         ]
 
