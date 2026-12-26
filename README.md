@@ -1,74 +1,97 @@
-<a href="https://github.com/Scanvidence"><img src="https://raw.githubusercontent.com/Scanvidence/Scanvidence/main/logo/logo.jpg" width="175" align="left" /></a>
-Scanvidence is an explainable, uncertainty-aware medical imaging
-detection platform — a unified architecture for **brain tumor** and
-**Alzheimer's disease** detection, with a quantum-vs-classical
-feature-selection ablation. Every prediction is accompanied by calibrated
-confidence, uncertainty flags, and quantitatively validated explanations,
-and every claim is backed by locked patient-level test partitions and
-pre-specified statistical tests.
+<a href="https://scanvidence.in/"><img src="https://raw.githubusercontent.com/Scanvidence/Scanvidence/main/logo/logo.jpg" width="140" align="left" /></a>
 
-Part of the [Scanvidence](https://github.com/Scanvidence) organization —
-final-year research project (Integral University, Lucknow), supervised by
-Dr. Roshan Jahan. **Public benchmark data only: no real patient data, no
-clinical deployment claims — all outputs are research artifacts.**
+# Scanvidence
 
-|  | **[Documentation](docs/ARCHITECTURE.md)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)** |
-|---|---|
-| **Open Source** | [![GitHub License](https://img.shields.io/github/license/Scanvidence/Scanvidence)](https://github.com/Scanvidence/Scanvidence/blob/main/LICENSE) |
-| **CI/CD** | [![CI](https://img.shields.io/github/actions/workflow/status/Scanvidence/Scanvidence/ci.yml?logo=github)](https://github.com/Scanvidence/Scanvidence/actions/workflows/ci.yml) [![Nightly](https://img.shields.io/github/actions/workflow/status/Scanvidence/Scanvidence/nightly.yml?logo=github&label=nightly)](https://github.com/Scanvidence/Scanvidence/actions/workflows/nightly.yml) [![codecov](https://codecov.io/gh/Scanvidence/Scanvidence/graph/badge.svg)](https://codecov.io/gh/Scanvidence/Scanvidence) |
-| **Code** | [![Python Versions](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB)](pyproject.toml) [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff) |
+**From brain scan to evidence.** Explainable, uncertainty-aware 3D brain tumor MRI analysis built for fast, offline-capable research and pre-operative triage workflows.
 
-## Key Features
+[![Website](https://img.shields.io/badge/Website-scanvidence.in-0B111C)](https://scanvidence.in/)
+[![Hugging Face](https://img.shields.io/badge/Weights-SegResNetB0-FFD21E?logo=huggingface&logoColor=000)](https://huggingface.co/Falcon7211/Scanvidence-SegResNetB0)
+[![License](https://img.shields.io/github/license/Scanvidence/Scanvidence)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/Scanvidence/Scanvidence/ci.yml?logo=github)](.github/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.10--3.14-3776AB)](pyproject.toml)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-| Feature | Description |
-|--------|-------------|
-| [**Task-level API**](scanvidence/tasks/) | End-to-end orchestrators (`BrainTumorTask`, `AlzheimersTask`) that wire preprocessing → model → calibration → XAI → evaluation into one `run()` call. |
-| [**Data Loaders & Splitting**](scanvidence/data/) | BraTS, OASIS, ADNI, TCGA, and Figshare loaders with strict **patient-level splitting** — no patient's records ever appear in more than one partition. |
-| [**Preprocessing**](scanvidence/preprocessing/) | Skull stripping, normalization, registration, and a composable `Pipeline`. |
-| [**Model Zoo**](scanvidence/models/) | 2D slice classifiers (ResNet, DenseNet, EfficientNet, ViT) and 3D nnU-Net segmentation. |
-| [**Radiomics**](scanvidence/radiomics/) | PyRadiomics feature extraction (first-order, shape, GLCM, GLRLM, GLSZM, GLDM) from segmentation masks. |
-| [**Explainability (XAI)**](scanvidence/xai/) | Grad-CAM, Grad-CAM++, Integrated Gradients, SHAP, and LIME — validated quantitatively against tumor masks, not visual plausibility. |
-| [**Uncertainty Calibration**](scanvidence/calibration/) | Temperature scaling, Platt scaling, isotonic regression, and MC-Dropout (ECE, Brier, reliability diagrams). |
-| [**Quantum Feature Selection**](scanvidence/quantum/) | QUBO-based feature selection (IBM Quantum / D-Wave / classical fallback) vs. LASSO, RFE, MI, genetic algorithms, simulated annealing. |
-| [**Evaluation**](scanvidence/evaluation/) | Bootstrap CIs, DeLong, McNemar, Wilcoxon signed-rank, Holm correction — the pre-specified protocol from the research proposal. |
-| [**Deployment**](scanvidence/api/) | FastAPI REST API and a Streamlit research demo ("RESEARCH USE ONLY" banner). |
+**[Live Showcase](https://scanvidence.in/)** · **[Research Record](https://scanvidence.in/research/)** · **[Benchmarks](https://scanvidence.in/benchmarks.html)** · **[Architecture](ARCHITECTURE.md)** · **[Contributing](CONTRIBUTING.md)** · **[Changelog](CHANGELOG.md)**
 
-## Research Design
+> **Research use only — not a clinical diagnosis.** Scanvidence uses approved public benchmark datasets only (`BraTS/BraTS-GLI`, `TCGA-GBM/LGG`, `Figshare`). No real patient data is stored or distributed, and prototype outputs do not assign clinical priority or replace radiologist review.
 
-The pipeline is built to answer five pre-specified, falsifiable
-hypotheses from the research proposal:
+---
 
-| Hypothesis | Claim | Decision rule |
+## Why Scanvidence
+
+Getting a brain MRI takes under 20 minutes, yet specialized neuro-oncology review and structured tumor quantification can take weeks. In India, roughly **1.1–1.3 radiologists serve every 100,000 citizens**, with more than **75% concentrated in Tier-1 metros** — leaving district and Tier-2/3 centers without rapid volumetric contouring or transparent decision support.
+
+**Scanvidence** focuses exclusively on **brain tumor (glioma) multi-parametric MRI** (T1, contrast-enhanced T1, T2, and T2-FLAIR) with one composable, reproducible pipeline:
+
+- **Edge-first 3D segmentation:** Compact `SegResNetB0` (1.60M trainable parameters) mapping necrotic core, peritumoral edema, and enhancing tumor without requiring datacenter GPUs.
+- **Patient-level evaluation integrity:** Strict patient-level splitting guarantees (`tests/test_data/test_splitting.py`) designed to prevent slice- or scan-level leakage across partitions.
+- **Transparent evidence over black boxes:** Radiomic shape/texture analysis, spatial attribution (Grad-CAM / Integrated Gradients), feature attribution (SHAP / LIME), and uncertainty calibration interfaces.
+- **Honest exploratory quantum ablation:** Evaluates QUBO-based radiomic feature selection and quantum kernel methods against classical baselines under identical budgets — null or mixed results are published as complete findings.
+
+---
+
+## Platform Overview
+
+```mermaid
+flowchart LR
+    A["Multi-Parametric MRI<br/>T1 · T1c · T2 · FLAIR"] --> B["Patient-Level Splitting<br/>Zero Cross-Split Leakage"]
+    B --> C["Preprocessing<br/>Skull Strip · Normalize · Register"]
+    C --> D["3D Segmentation<br/>SegResNetB0 (1.60M)"]
+    C --> E["2D Classification<br/>ResNet · DenseNet · ViT"]
+    D --> F["IBSI Radiomics<br/>Shape · Intensity · Texture"]
+    F --> G["Feature Selection<br/>Classical vs. QUBO (H3)"]
+    D --> H["XAI & Calibration<br/>Grad-CAM · SHAP · Uncertainty"]
+    E --> H
+    G -.-> H
+    H --> I["BrainTumorTask API<br/>FastAPI · Research Workbench"]
+
+    classDef stretch stroke-dasharray: 5 5, fill:#f4f4f4, stroke:#666, stroke-width:2px;
+    class G stretch;
+```
+
+| Module | Path | Purpose |
 |---|---|---|
-| **H1a** | Classification non-inferiority: calibrated vs. uncalibrated classifier | One-sided α = 0.025; paired 97.5% bootstrap bound on ΔAUC, margin −0.02 |
-| **H1b** | Segmentation non-inferiority: explanation-ready workflow vs. nnU-Net baseline | Paired 97.5% bootstrap bound on ΔDice, margin 0.02 |
-| **H2a** | Spatial explanation validity: Grad-CAM / Grad-CAM++ / Integrated Gradients focus on tumor regions | Heatmap–mask IoU, pointing-game accuracy, false-focus rate vs. spatially shuffled baseline |
-| **H2b** | Feature-attribution validity: SHAP is a faithful feature-level explanation | Top-k ablation faithfulness, bootstrap rank stability (never compared to image masks) |
-| **H3** | Quantum (QUBO) feature selection matches classical baselines on a fixed feature budget (≤ 50 features) | Stability via mean pairwise Jaccard across folds + downstream performance; null results are complete findings |
+| **Task API** | [`scanvidence/tasks/`](scanvidence/tasks/) | `BrainTumorTask` orchestrator wiring preprocess → model → calibrate → explain → evaluate. |
+| **Data & Splitting** | [`scanvidence/data/`](scanvidence/data/) | NIfTI/DICOM loaders, `BraTSDataset` adapter, and safety-critical [`splitting.py`](scanvidence/data/splitting.py). |
+| **Preprocessing** | [`scanvidence/preprocessing/`](scanvidence/preprocessing/) | Skull stripping, intensity normalization, registration, and composable `Pipeline`. |
+| **Models** | [`scanvidence/models/`](scanvidence/models/) | `SegResNetB0`, `TumorSegmentor`, `TumorClassifier`, and shared CNN backbones. |
+| **Training** | [`scanvidence/training/`](scanvidence/training/) | Patch dataset, compound Dice+CE loss, ET/TC/WT metrics, trainer, and CLI. |
+| **Radiomics** | [`scanvidence/radiomics/`](scanvidence/radiomics/) | Optional PyRadiomics feature extraction (first-order, shape, GLCM, GLRLM, GLSZM, GLDM). |
+| **XAI & Calibration** | [`scanvidence/xai/`](scanvidence/xai/), [`scanvidence/calibration/`](scanvidence/calibration/) | Grad-CAM, SHAP, LIME, temperature scaling, and MC-Dropout interfaces. |
+| **Quantum (H3)** | [`scanvidence/quantum/`](scanvidence/quantum/) | Optional QUBO feature-selection ablation vs. LASSO, RFE, MI, GA, and SA. |
+| **Evaluation** | [`scanvidence/evaluation/`](scanvidence/evaluation/) | Bootstrap CIs, DeLong, McNemar, Wilcoxon signed-rank, and Holm correction. |
+| **API & Workbench** | [`scanvidence/api/`](scanvidence/api/), [`web/`](web/) | FastAPI REST API (`POST /api/v1/detect/brain_tumor`) and static showcase powering [scanvidence.in](https://scanvidence.in/). |
 
-Every result uses a **locked test partition** (70/15/15, stratified
-patient-level), 5-fold stratified group cross-validation inside training
-only, 2,000 stratified patient-bootstrap resamples, and Holm-adjusted
-_p_-values within each endpoint family. A prospective power check runs
-once eligible patient counts are confirmed; if the test cohort is
-underpowered, the margins are retained and non-inferiority is reported as
-not demonstrated — the decision rule is never changed after seeing
-results.
+---
+
+## Recorded Experiments & Open Artifacts
+
+Metrics below mirror [scanvidence.in/research/](https://scanvidence.in/research/) and highlight open provenance checks transparently:
+
+| Artifact | Result | Notes |
+|---|---|---|
+| **SegResNetB0 (`BraTS-GLI`)** | `1.60M` params · `10/10` ONNX parity | Open weights on [Hugging Face](https://huggingface.co/Falcon7211/Scanvidence-SegResNetB0). |
+| **Segmentation Dice** | Model card: `0.8953` best patch · `0.8792` mean full-volume (125 cases) | Local [`eval-b0-frozen-val`](runs/eval-b0-frozen-val/summary.json) reports lower regional Dice without a split hash, and [`full-b0-seed17`](runs/full-b0-seed17) peaked at `0.7926` mean patch Dice — a reconciled split-hash audit is tracked next. |
+| **QUBO Feature Selection** | Exact solver: `9 / 20` · `ibm_fez` log: `13 / 20` | Exploratory run comparing relevance/redundancy pruning ([`scripts/feature_selection_qubo.py`](scripts/feature_selection_qubo.py)). |
+| **9-Qubit QSVM (MGMT)** | 5-fold CV AUC: `0.5420` (95% CI `0.4896–0.5925`) · Val AUC: `0.4725` | Classical RBF: `0.4746` CV / `0.4211` val; Linear: `0.4611` CV / `0.4710` val ([`scripts/quantum_kernel_classifier.py`](scripts/quantum_kernel_classifier.py)). Kept strictly as an open research question. |
+
+### Pre-Specified Hypotheses
+
+| ID | Focus | Decision Rule |
+|---|---|---|
+| **H1a** | Classification non-inferiority (calibrated vs. uncalibrated) | One-sided α = 0.025; paired 97.5% bootstrap bound on ΔAUC, margin −0.02 |
+| **H1b** | Segmentation non-inferiority (explanation-ready vs. nnU-Net) | Paired 97.5% bootstrap bound on ΔDice, margin 0.02 |
+| **H2a** | Spatial explanation validity (Grad-CAM / IG) | Heatmap–mask IoU, pointing-game accuracy, false-focus rate vs. shuffled baseline |
+| **H2b** | Feature-attribution validity (SHAP) | Top-k ablation faithfulness and bootstrap rank stability |
+| **H3** | Quantum (QUBO) vs. classical feature selection (≤ 50 features) | Mean pairwise Jaccard stability + downstream metric; null results reported honestly |
+
+---
 
 ## Quickstart
 
-### Installation
+Requires **Python ≥ 3.10** (CI tests 3.10–3.14). Optional extras: `radiomics`, `quantum`, `segmentation`, `demo`, `api`, `tracking`, `docs`.
 
-The package is named **`scanvidence`** (import `scanvidence`) and requires
-**Python ≥ 3.10**. **CI tests every supported version — 3.10, 3.11, 3.12,
-3.13, and 3.14** — on every PR; `pyproject.toml` declares the same set in
-its classifiers.
-
-> **Note on the `radiomics` extra:** `pyradiomics` ships no wheels for any
-> Python ≥ 3.10, so the core pipeline installs everywhere but the
-> radiomics track needs a source build (numpy + C/C++ compiler) and is
-> only exercised on 3.10–3.12 in CI — install it on 3.13/3.14 via a
-> conda-forge environment or custom image instead.
+> **Note:** `pyradiomics` ships no wheels for Python ≥ 3.10, so it is isolated in the `radiomics` extra and requires a source build (numpy + C/C++ compiler).
 
 ```bash
 pip install -e ".[dev]"
@@ -76,202 +99,67 @@ pre-commit install
 pytest -m "not slow and not gpu"
 ```
 
-Optional extras: `radiomics`, `quantum`, `segmentation`, `demo`, `api`, `tracking`, `docs`.
-
-### Examples
-
-#### Task-level API (brain tumor detection)
+### Run a brain tumor task
 
 ```python
 from scanvidence.tasks import BrainTumorTask
 
-# Load config, run the full pipeline, get a calibrated, explained result.
 task = BrainTumorTask.from_config("configs/brain_tumor.yaml")
 result = task.run(scan_path="patient_001.nii.gz")
 
-result.prediction  # class label
-result.confidence  # calibrated probability
-result.uncertainty  # MC-Dropout estimate
-result.explanations  # Grad-CAM / SHAP / LIME outputs
+result.prediction
+result.confidence
+result.uncertainty
+result.explanations
 ```
 
-#### Task-level API (Alzheimer's disease)
-
-```python
-from scanvidence.tasks import AlzheimersTask
-
-# OASIS is the primary dataset for the Alzheimer's track (T1w MRI,
-# demented / nondemented labels).
-task = AlzheimersTask.from_config("configs/alzheimers.yaml")
-result = task.run(scan_path="subject_042.nii.gz")
-```
-
-#### Patient-level data splitting
+### Patient-level data splitting
 
 ```python
 from scanvidence.data.splitting import patient_level_split
 
-records = [...]  # list of patient scan records
 train, val, test = patient_level_split(records, ratios=(0.7, 0.15, 0.15), seed=42)
-# No patient appears in more than one partition — guaranteed.
+# Enforces zero cross-partition patient overlap.
 ```
 
-#### Quantum-vs-classical feature-selection ablation (H3)
-
-```python
-from scanvidence.quantum import QUBOSelector
-from scanvidence.radiomics import PyRadiomicsExtractor
-
-features = PyRadiomicsExtractor().transform(mask, image)
-qubo = QUBOSelector()  # stretch objective — optional extra
-selected = qubo.fit_select(features, labels)
-```
-
-## Architecture
-
-The **unified architecture** serves both detection domains with the same
-composable pipeline:
-
-```mermaid
-flowchart LR
-    A[Scan Input <br/> BraTS, OASIS, etc.] --> B[Patient-Level Splitting]
-    
-    B --> C[Preprocessing Pipeline <br/> Skull Strip, Normalize, Register]
-    
-    C --> D[2D Classification <br/> ResNet, ViT]
-    C --> E[3D Segmentation <br/> nnU-Net]
-    E --> F[Radiomics Extraction <br/> PyRadiomics]
-    
-    D --> G[Uncertainty Calibration <br/> MC-Dropout, Temp Scaling]
-    F --> H[Feature Selection]
-    
-    H --> I[Quantum QUBO]
-    H --> J[Classical baselines <br/> LASSO, RFE]
-    
-    G --> K[XAI Module <br/> Grad-CAM, LIME, SHAP]
-    E --> K
-    I -.-> K
-    J --> K
-    
-    K --> L[Evaluation <br/> Locked Partitions, Stat Tests]
-    
-    L --> M[Task-Level API <br/> BrainTumorTask, AlzheimersTask]
-    M --> N[Streamlit Demo / FastAPI]
-
-    classDef stretch stroke-dasharray: 5 5, fill:#f4f4f4, stroke:#666, stroke-width:2px;
-    class I stretch;
-```
-
-The library follows a **pgmpy-style** architecture:
-
-- Every subpackage has a `base.py` defining abstract base classes
-- `__init__.py` files re-export key symbols for clean imports
-- Global config via `scanvidence.global_vars` (device, backend, dtype)
-- One class per file, PascalCase filenames for class files
-- Parallel classification / segmentation / radiomics branches with a
-  shared preprocessing front end — the QUBO branch is optional and never
-  gates the core pipeline
-
-## Ethics and Scope
-
-- **No real patient data** — public benchmarks only (BraTS/BraTS-GLI,
-  TCGA-GBM/LGG, Figshare for tumors; OASIS for Alzheimer's
-  disease), each used under its own license with attribution and no
-  redistribution of raw scans.
-- **Research use only** — every demo output carries a "RESEARCH USE ONLY
-  — NOT A DIAGNOSIS" banner.
-- **Out of scope this phase** — real patient data, hospital partnerships,
-  ethics-committee-gated clinical validation, fMRI analysis. The
-  regulatory path forward (ICMR guidelines, CDSCO SaMD classification,
-  DPDP Act) is documented in the proposal as future work, not obligation.
-
-## Reproducibility
-
-- Fixed seeds across Python, NumPy, PyTorch, and CUDA; deterministic
-  convolution algorithms where compatible.
-- Docker image with pinned dependency versions; versioned configs and
-  experiment logs (W&B / MLflow).
-- Negative results are logged, not hidden — including a QUBO ablation
-  that ties or loses.
-
-## Why no GPU jobs in CI
-
-GitHub-hosted runners don't have GPUs. `ci.yml` tests **logic** — data
-splitting, metric math, config loading, QUBO formulation — on tiny
-synthetic inputs, in seconds, on every PR. Real training runs on the
-college NVIDIA T1000 8GB GPU (see below) and gets logged to W&B/MLflow.
-
-## Hardware and Training
-
-This is the project's planned compute split, and it shapes what the
-timeline estimates in the research proposal can promise:
-
-- **Training — college NVIDIA T1000 8GB GPU.** All GPU work runs here,
-  preferably inside the Docker image (pinned torch + CUDA 12.1) so every
-  teammate trains in the same world. A pinned venv from the same
-  `requirements.txt` is fine where Docker is unavailable.
-- **Development — personal Mac/Windows machines.** Code, tests, docs,
-  and demo development need no GPU: `pip install -e ".[dev]"` works
-  natively. The Docker image is CUDA-only and cannot run on Apple
-  Silicon Macs.
-
-What 8 GB of VRAM means for the pipeline:
-
-- The T1000 (TU117, compute capability 7.5) has no tensor cores. AMP is
-  still useful for activation-memory reduction, but speedups vs FP32 are
-  workload-dependent and must be measured instead of assumed.
-- TF32 acceleration paths are not available on this hardware.
-
-- 2D classification (ResNet, DenseNet, EfficientNet, ViT), calibration
-  (MC-Dropout, temperature scaling), and XAI inference run comfortably
-  at 8 GB — the H1a/H2 endpoint families are unaffected.
-- 3D nnU-Net on BraTS (H1b) runs, but nnU-Net auto-adapts its patch
-  size to the available memory. Expect smaller patches and slower folds
-  than the ≥16 GB planning estimate in the proposal — the plans,
-  checkpoints, and per-fold logs record the actual resolution used.
-- Heavy 3D comparators (e.g. SwinUNETR) likely exceed 8 GB; treat them
-  as a stretch objective only if a larger GPU becomes available.
-
-### Docker on Windows (WSL2) or Linux
+### CLI & Docker
 
 ```bash
-# From the repo root, build once:
-docker build -t scanvidence .
+python -m scanvidence detect --task brain_tumor \
+  --config configs/brain_tumor.yaml --scan patient_001.nii.gz
+```
 
-# Train / run a scan with GPU access:
+```bash
+docker build -t scanvidence .
 docker run --gpus all \
   -v "$(pwd)/outputs:/app/outputs" \
   -v "$(pwd)/data:/data" \
   scanvidence detect --task brain_tumor \
-    --config configs/brain_tumor.yaml --scan /data/patient_001.nii.gz
+  --config configs/brain_tumor.yaml --scan /data/patient_001.nii.gz
 ```
 
-On Windows this needs: Docker Desktop with the **WSL2 backend**, the
-NVIDIA driver installed on Windows, and the **NVIDIA Container Toolkit**
-installed inside WSL2 — then `--gpus all` works. On Linux, install the
-Container Toolkit for your distro and use the same command. Outputs
-written by the container land in `outputs/` via the volume mount.
+---
 
-## Status
+## Team
 
-`scanvidence/data/splitting.py` is a real, working implementation —
-verified against every case in `tests/test_data/test_splitting.py`.
-Every other subpackage contains base classes and documented stubs
-describing what belongs there; that's the team's project work.
+Built by the **Scanvidence** team at Integral University, Lucknow (supervised by **Dr. Roshan Jahan**):
 
-### Resources and Links
+| Member | Role | GitHub |
+|---|---|---|
+| **Anas Khalid** | **Project Lead** | [@Gitanaskhan26](https://github.com/Gitanaskhan26) |
+| **Ahmad Rahman** | Core Contributor | [@AhmadR07](https://github.com/AhmadR07) |
+| **Ali Hasan** | Core Contributor | [@alihasan792](https://github.com/alihasan792) |
+| **Abdul Malik** | Core Contributor | [@abdulmalik812](https://github.com/abdulmalik812) |
 
-- **Architecture Notes:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- **References (BibTeX):** [docs/references.bib](docs/references.bib)
-- **Configuration Examples:** [configs/brain_tumor.yaml](configs/brain_tumor.yaml) · [configs/alzheimers.yaml](configs/alzheimers.yaml)
-- **Contributing Guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
-- **Changelog:** [CHANGELOG.md](CHANGELOG.md)
-- **CI:** [.github/workflows/ci.yml](.github/workflows/ci.yml) · [.github/workflows/nightly.yml](.github/workflows/nightly.yml)
-- **Bug Reports and Feature Requests:** [GitHub Issues](https://github.com/Scanvidence/Scanvidence/issues)
+---
 
-## Contributing
+## Contributing & Links
 
-We welcome all contributions — not just code — to Scanvidence. Please
-refer to our [contributing guide](CONTRIBUTING.md) for more details.
-Before opening a PR, keep `tests/test_data/test_splitting.py` green: that
-test is not allowed to be skipped, weakened, or marked xfail.
+See [DEVELOPMENT.md](DEVELOPMENT.md) (primary engineering reference) and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. Keep [`tests/test_data/test_splitting.py`](tests/test_data/test_splitting.py) green — it may never be skipped, weakened, or marked `xfail`.
+
+- **Website:** [scanvidence.in](https://scanvidence.in/)
+- **Open Weights:** [huggingface.co/Falcon7211/Scanvidence-SegResNetB0](https://huggingface.co/Falcon7211/Scanvidence-SegResNetB0)
+- **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
+- **Bibliography:** [docs/references.bib](docs/references.bib)
+- **Config:** [configs/brain_tumor.yaml](configs/brain_tumor.yaml)
+- **Issues & PRs:** [GitHub Issues](https://github.com/Scanvidence/Scanvidence/issues)
