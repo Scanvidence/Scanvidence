@@ -1,0 +1,38 @@
+# B0+ Baseline Recipe (Phase 1 — leakage-free split_v2)
+# Run with:
+#   python -m scanvidence.training train \
+#     --data-root "$BRATS_DATA_ROOT" \
+#     --split-manifest data/manifests/split_v2.json \
+#     --loss region_bce_dice --num-classes 3 \
+#     --dropout 0.1 --cosine-lr --patch 96 --accum 8 \
+#     --cache-dir data/processed/npy_cache --out-dir runs/b0-plus-seed17
+
+experiment: b0_plus_seed17
+split_manifest: data/manifests/split_v2.json
+seed: 17
+
+model:
+  name: SegResNetB0
+  in_channels: 4
+  num_classes: 3  # Nested BraTS regions: [ET, TC, WT]
+  widths: [16, 32, 64, 128]
+  dropout: 0.1
+
+training:
+  loss: region_bce_dice
+  patch_size: 96
+  grad_accum_steps: 8
+  lr: 1.0e-4
+  cosine_lr: true
+  weight_decay: 1.0e-5
+  amp: true
+  max_grad_norm: 1.0
+  foreground_prob: 0.67
+  epochs: 150
+  cache_dir: data/processed/npy_cache
+
+inference:
+  patch_size: [96, 96, 96]
+  overlap: 0.5
+  tta_flips: true
+  mode: sigmoid
