@@ -159,7 +159,13 @@ class SegmentationTrainer(BaseTrainer):
 
         for epoch in range(start_epoch + 1, epochs + 1):
             epoch_start = time.monotonic()
+            dataset = getattr(train_loader, "dataset", None)
+            if dataset is not None and callable(getattr(dataset, "set_epoch", None)):
+                dataset.set_epoch(epoch)
             self.model.train()
+            optimizer = self.optimizer
+            assert optimizer is not None
+            optimizer.zero_grad(set_to_none=True)
             running_loss: list[float] = []
             step_count = 0
             step_start = time.monotonic()
@@ -179,6 +185,8 @@ class SegmentationTrainer(BaseTrainer):
                     )
             if step_count % self.grad_accum_steps != 0:
                 self._flush()
+            if self.scheduler is not None:
+                self.scheduler.step()
 
             epoch_loss = float(np.mean(running_loss))
             history.train_loss.append(epoch_loss)
@@ -208,9 +216,6 @@ class SegmentationTrainer(BaseTrainer):
 
     def _train_step(self, x: Tensor, y: Tensor, step: int) -> Tensor:
         """One scaled forward/backward, one optimizer step per accumulation window."""
-        optimizer = self.optimizer
-        assert optimizer is not None
-        optimizer.zero_grad(set_to_none=True)
         with torch.autocast("cuda", enabled=self.use_amp):
             logits = self.model(x)
             loss = self.loss_fn(logits, y) / self.grad_accum_steps
@@ -220,13 +225,14 @@ class SegmentationTrainer(BaseTrainer):
         return loss * self.grad_accum_steps
 
     def _flush(self) -> None:
-        """Unscale, clip after unscaling, step, and update the scaler."""
+        """Unscale, clip after unscaling, step, update the scaler, and clear grads."""
         optimizer = self.optimizer
         assert optimizer is not None
         self.scaler.unscale_(optimizer)
         clip_grad_norm_(self.model.parameters(), self.max_grad_norm)
         self.scaler.step(optimizer)
         self.scaler.update()
+        optimizer.zero_grad(set_to_none=True)
 
     def _validate(self, val_loader: Any, history: RunHistory) -> tuple[float, dict[str, float]]:
         self.model.eval()

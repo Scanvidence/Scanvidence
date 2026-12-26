@@ -95,11 +95,16 @@ class BraTSPatchDataset(Dataset):
         self.patch_size = patch_size
         self.foreground_prob = foreground_prob
         self.seed = seed
+        self.epoch = 0
         self.augment = augment
         self.remap_legacy_four = remap_legacy_four
         self.release = release
         self._cache: OrderedDict[str, Any] = OrderedDict()
         self._max_cached_cases = max_cached_cases
+
+    def set_epoch(self, epoch: int) -> None:
+        """Update the epoch counter so crops and augmentations vary across epochs."""
+        self.epoch = int(epoch)
 
     def __len__(self) -> int:
         return len(self.records)
@@ -107,7 +112,10 @@ class BraTSPatchDataset(Dataset):
     def __getitem__(self, index: int) -> tuple[Tensor, Tensor]:
         record = self.records[index]
         volumes, seg = self._load_case(record)
-        rng = np.random.default_rng(self.seed + index)
+        rng_seed: int | tuple[int, ...] = (
+            (self.seed, self.epoch, index) if self.augment else self.seed + index
+        )
+        rng = np.random.default_rng(rng_seed)
         patch_np, seg_np = self._crop(volumes, seg, rng)
         patch = torch.from_numpy(patch_np)
         seg_patch = torch.from_numpy(seg_np)
