@@ -5,6 +5,7 @@ from scanvidence.quantum import QSVMClassifier
 
 
 def test_qsvm_fit_predict():
+    pytest.importorskip("qiskit")
     rng = np.random.default_rng(42)
     X = rng.normal(0, 1, size=(20, 9))
     y = np.array([0] * 10 + [1] * 10)
@@ -21,6 +22,7 @@ def test_qsvm_fit_predict():
 
 
 def test_qsvm_dimension_mismatch():
+    pytest.importorskip("qiskit")
     rng = np.random.default_rng(42)
     X = rng.normal(0, 1, size=(10, 5))  # 5 features instead of 9
     y = np.array([0] * 5 + [1] * 5)
