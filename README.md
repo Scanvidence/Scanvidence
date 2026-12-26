@@ -142,7 +142,7 @@ docker run --gpus all \
 
 ## Team
 
-Built by the team **WunderBär** at Integral University, Lucknow,
+Built by the team **WunderBär** at Integral University, Lucknow.
 
 | Member | Role | GitHub |
 |---|---|---|
