@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Scanvidence Zero-Dependency Medical Platform & Inference API Server.
+"""Scanvidence Zero-Dependency Local MRI Research Workstation Server.
 
 Serves:
-- Live 4-Quadrant Slicer & Workstation Web App
-- Real-Time Hybrid Quantum-Classical Inference Engine
-- ABDM Milestone-2 HL7/FHIR Diagnostic Report Generator
-- Mathematical & System Telemetry
+- Local 4-Quadrant Slicer & Research Workstation Web App
+- Local NIfTI-1 mask morphometrics & slice rendering
+- Optional synthetic demo estimates ONLY when started with --demo-mode
 
 Works with pure standard library (http.server) — zero pip dependencies required.
 """
@@ -17,6 +16,7 @@ import gzip
 import io
 import json
 import logging
+import os
 import re
 import secrets
 import shutil
@@ -37,6 +37,11 @@ logger = logging.getLogger("scanvidence.server")
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 REVIEW_IMPORTS: dict[str, dict[str, Any]] = {}
+DEMO_MODE = os.environ.get("SCANVIDENCE_DEMO_MODE", "").lower() in {"1", "true", "yes"}
+RESEARCH_DISCLAIMER = "Research prototype only — not a clinical diagnosis."
+DEMO_DISCLAIMER = (
+    "DEMO ESTIMATE ONLY — synthetic heuristic values, not model inference or clinical diagnosis."
+)
 
 PATIENT_REGISTRY = {
     "BraTS-GLI-00002-000": {
@@ -897,52 +902,82 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
             ncr_ratio = round(ncr_vol / tc_vol * 100, 1) if tc_vol else 0
             et_ratio = round(et_vol / tc_vol * 100, 1) if tc_vol else 0
 
-            import math
+            if DEMO_MODE:
+                import hashlib
+                import math
 
-            logit_mgmt = 0.15 - 0.0025 * wt_vol + 0.015 * et_vol - 0.006 * et_ratio
-            prob_methylated = float(1.0 / (1.0 + math.exp(-logit_mgmt)))
-            if prob_methylated >= 0.5:
-                mgmt_status = "MGMT_Methylated (Favorable Chemosensitivity)"
-                mgmt_prob = round(prob_methylated * 100.0, 1)
-                mgmt_unc = round((1.0 - prob_methylated) * 100.0, 1)
-            else:
-                mgmt_status = "MGMT_Unmethylated (Resistant Risk)"
-                mgmt_prob = round((1.0 - prob_methylated) * 100.0, 1)
-                mgmt_unc = round(prob_methylated * 100.0, 1)
+                logit_mgmt = 0.15 - 0.0025 * wt_vol + 0.015 * et_vol - 0.006 * et_ratio
+                prob_methylated = float(1.0 / (1.0 + math.exp(-logit_mgmt)))
+                if prob_methylated >= 0.5:
+                    mgmt_status: str | None = "MGMT_Methylated (Demo Heuristic)"
+                    mgmt_prob: float | None = round(prob_methylated * 100.0, 1)
+                    mgmt_unc: float | None = round((1.0 - prob_methylated) * 100.0, 1)
+                else:
+                    mgmt_status = "MGMT_Unmethylated (Demo Heuristic)"
+                    mgmt_prob = round((1.0 - prob_methylated) * 100.0, 1)
+                    mgmt_unc = round(prob_methylated * 100.0, 1)
 
-            prob_idh_wt = min(
-                0.95,
-                max(0.10, 0.65 + 0.002 * ncr_ratio + (0.1 if ncr_vol > 10 else -0.1)),
-            )
-            if prob_idh_wt >= 0.5:
-                idh_status = "IDH-Wildtype (WHO Grade 4 Glioblastoma Profile)"
-                idh_conf = round(prob_idh_wt * 100.0, 1)
-                triage_tier = "HIGH_RISK_PRIORITY"
-                triage_rec = (
-                    "Priority Multidisciplinary Tumor Board Escalation (Tissue Biopsy Mandatory)"
+                prob_idh_wt = min(
+                    0.95,
+                    max(0.10, 0.65 + 0.002 * ncr_ratio + (0.1 if ncr_vol > 10 else -0.1)),
                 )
+                if prob_idh_wt >= 0.5:
+                    idh_status: str | None = "IDH-Wildtype (Demo Heuristic)"
+                    idh_conf: float | None = round(prob_idh_wt * 100.0, 1)
+                    triage_tier = "DEMO_HIGH_RISK"
+                    triage_rec = "Demo heuristic only — biopsy and specialist review required."
+                else:
+                    idh_status = "IDH-Mutant (Demo Heuristic)"
+                    idh_conf = round((1.0 - prob_idh_wt) * 100.0, 1)
+                    triage_tier = "DEMO_STANDARD"
+                    triage_rec = "Demo heuristic only — not for clinical triage."
+
+                ki67_val = round(min(40.0, max(10.0, 15.0 + 0.12 * et_vol + 0.08 * et_ratio)), 1)
+                ki67_str: str | None = (
+                    f"{ki67_val}% ({'High' if ki67_val >= 20.0 else 'Moderate'} - Demo Heuristic)"
+                )
+                codeletion_str: str | None = "Non-Codeleted (Demo Heuristic)"
+                codeletion_conf: float | None = None
+                h_id = int(hashlib.md5(new_pid.encode("utf-8")).hexdigest()[:6], 16)
+                abha_num: str | None = (
+                    f"DEMO-{1000 + (h_id % 8000)}-{2000 + ((h_id * 3) % 7000)}-"
+                    f"{1000 + ((h_id * 7) % 8000)}"
+                )
+                molecular_source = "synthetic_demo_heuristic"
+                disclaimer = DEMO_DISCLAIMER
+                latency_ms: dict[str, int] | None = {
+                    "segresnet_forward": 1050,
+                    "radiomics_extract": 420,
+                    "qsvm_kernel": 110,
+                    "shap_triage": 20,
+                    "total": 1600,
+                }
             else:
-                idh_status = "IDH-Mutant (Astrocytoma WHO Grade 4 Profile)"
-                idh_conf = round((1.0 - prob_idh_wt) * 100.0, 1)
-                triage_tier = "ROUTINE_MONITORING"
-                triage_rec = "Standard Pre-Operative Surgical Planning (Favorable Survival Subtype)"
-
-            ki67_val = round(min(40.0, max(10.0, 15.0 + 0.12 * et_vol + 0.08 * et_ratio)), 1)
-            ki67_str = (
-                f"{ki67_val}% ({'High Proliferation Rate' if ki67_val >= 20.0 else 'Moderate'})"
-            )
-
-            import hashlib
-
-            h_id = int(hashlib.md5(new_pid.encode("utf-8")).hexdigest()[:6], 16)
-            abha_num = (
-                f"91-{1000 + (h_id % 8000)}-{2000 + ((h_id * 3) % 7000)}-"
-                f"{1000 + ((h_id * 7) % 8000)}"
-            )
+                mgmt_status = None
+                mgmt_prob = None
+                mgmt_unc = None
+                idh_status = None
+                idh_conf = None
+                ki67_str = None
+                codeletion_str = None
+                codeletion_conf = None
+                abha_num = None
+                triage_tier = "UNAVAILABLE_RESEARCH_MODE"
+                triage_rec = (
+                    "Human review required — molecular predictions are disabled "
+                    "unless server runs with --demo-mode."
+                )
+                molecular_source = "unavailable_research_mode"
+                disclaimer = RESEARCH_DISCLAIMER
+                latency_ms = None
 
             PATIENT_REGISTRY[new_pid] = {
                 "patient_id": new_pid,
                 "uploaded": True,
+                "research_only": True,
+                "is_demo_estimate": DEMO_MODE,
+                "molecular_source": molecular_source,
+                "disclaimer": disclaimer,
                 "abha_id": abha_num,
                 "age": patient_age,
                 "gender": patient_gender,
@@ -967,18 +1002,12 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
                 "calibrated_uncertainty": mgmt_unc,
                 "idh_status": idh_status,
                 "idh_confidence": idh_conf,
-                "codeletion_1p19q": "Non-Codeleted (Intact 1p/19q)",
-                "codeletion_confidence": 98.4,
+                "codeletion_1p19q": codeletion_str,
+                "codeletion_confidence": codeletion_conf,
                 "ki67_index": ki67_str,
                 "triage_recommendation": triage_rec,
                 "triage_tier": triage_tier,
-                "component_latency_ms": {
-                    "segresnet_forward": 1050,
-                    "radiomics_extract": 420,
-                    "qsvm_kernel": 110,
-                    "shap_triage": 20,
-                    "total": 1600,
-                },
+                "component_latency_ms": latency_ms,
             }
 
             time.sleep(0.3)
@@ -988,8 +1017,11 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
                     "patient_id": new_pid,
                     "filename": filename,
                     "filesize_bytes": filesize,
+                    "research_only": True,
+                    "is_demo_estimate": DEMO_MODE,
+                    "disclaimer": disclaimer,
                     "message": (
-                        f"Successfully ingested {filename} into clinical session. "
+                        f"Successfully ingested {filename} into local research session. "
                         f"Parsed 3D volume ({wt_vol} cm3) and rendered slices."
                     ),
                     "patient_record": PATIENT_REGISTRY[new_pid],
@@ -1000,20 +1032,28 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
             pid = path.replace("/api/infer/", "")
             if pid in PATIENT_REGISTRY:
                 p = PATIENT_REGISTRY[pid]
+                is_demo = bool(p.get("is_demo_estimate", False))
+                latency = p.get("component_latency_ms")
+                total_s = round(latency["total"] / 1000.0, 2) if isinstance(latency, dict) else None
                 time.sleep(0.2)
                 return self._send_json(
                     {
                         "status": "SUCCESS",
                         "patient_id": pid,
-                        "inference_timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC"),
-                        "latency_breakdown": p["component_latency_ms"],
-                        "total_duration_seconds": round(
-                            p["component_latency_ms"]["total"] / 1000.0, 2
+                        "research_only": True,
+                        "is_demo_estimate": is_demo,
+                        "disclaimer": p.get(
+                            "disclaimer",
+                            DEMO_DISCLAIMER if is_demo else RESEARCH_DISCLAIMER,
                         ),
+                        "inference_timestamp": time.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                        "latency_breakdown": latency,
+                        "total_duration_seconds": total_s,
                         "results": {
                             "morphometrics": p["volumes_cm3"],
                             "ratios": p["ratios_percent"],
                             "molecular_profile": {
+                                "source": p.get("molecular_source", "unavailable_research_mode"),
                                 "mgmt_status": p["mgmt_status"],
                                 "mgmt_probability": p["mgmt_probability"],
                                 "calibrated_uncertainty": p["calibrated_uncertainty"],
@@ -1024,7 +1064,9 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
                             "clinical_triage": {
                                 "tier": p["triage_tier"],
                                 "action": p["triage_recommendation"],
-                                "abdm_sync_status": "READY_FOR_DISPATCH",
+                                "abdm_sync_status": (
+                                    "DEMO_SIMULATED" if is_demo else "DISABLED_RESEARCH_ONLY"
+                                ),
                             },
                         },
                     }
@@ -1034,11 +1076,14 @@ class ScanvidenceHandler(SimpleHTTPRequestHandler):
         return self._send_json({"error": "Endpoint not found"}, 404)
 
 
-def run(port: int = 8000) -> None:
+def run(port: int = 8000, *, demo_mode: bool = False) -> None:
     """Serve the research workstation on the local computer only."""
+    global DEMO_MODE
+    DEMO_MODE = demo_mode or DEMO_MODE
     server_address = ("127.0.0.1", port)
     httpd = ThreadingHTTPServer(server_address, ScanvidenceHandler)
-    logger.info("Scanvidence research workstation live at http://127.0.0.1:%d", port)
+    mode_label = "DEMO MODE (synthetic heuristics enabled)" if DEMO_MODE else "RESEARCH MODE"
+    logger.info("Scanvidence [%s] live at http://127.0.0.1:%d", mode_label, port)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
@@ -1047,7 +1092,14 @@ def run(port: int = 8000) -> None:
 
 
 if __name__ == "__main__":
-    import sys
+    import argparse
 
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
-    run(port)
+    parser = argparse.ArgumentParser(description="Scanvidence local research workstation server.")
+    parser.add_argument("port", nargs="?", type=int, default=8000)
+    parser.add_argument(
+        "--demo-mode",
+        action="store_true",
+        help="Enable explicitly labeled synthetic demo molecular heuristics.",
+    )
+    cli_args = parser.parse_args()
+    run(cli_args.port, demo_mode=cli_args.demo_mode)

@@ -166,3 +166,35 @@ def test_segmentor_loads_with_weights_only(tmp_path):
         meta_path=tmp_path / "missing.json",
     )
     assert task.segmentor is not None
+
+
+def test_upload_and_infer_gate_synthetic_molecular_outputs(local, monkeypatch):
+    raw = volume()
+    monkeypatch.setattr(server, "DEMO_MODE", False)
+    status, payload = local(
+        body=json.dumps({"filename": "scan.nii", "content_base64": base64.b64encode(raw).decode()})
+    )
+    assert status == 200
+    pid = json.loads(payload)["patient_id"]
+    status, infer_bytes = local(f"/api/infer/{pid}")
+    assert status == 200
+    body = json.loads(infer_bytes)
+    assert body["research_only"] is True
+    assert body["is_demo_estimate"] is False
+    assert body["results"]["molecular_profile"]["mgmt_status"] is None
+    assert body["results"]["molecular_profile"]["idh_status"] is None
+    assert body["results"]["clinical_triage"]["abdm_sync_status"] == "DISABLED_RESEARCH_ONLY"
+
+    monkeypatch.setattr(server, "DEMO_MODE", True)
+    status, payload_demo = local(
+        body=json.dumps(
+            {"filename": "scan-demo.nii", "content_base64": base64.b64encode(raw).decode()}
+        )
+    )
+    assert status == 200
+    pid_demo = json.loads(payload_demo)["patient_id"]
+    _, demo_bytes = local(f"/api/infer/{pid_demo}")
+    demo_body = json.loads(demo_bytes)
+    assert demo_body["is_demo_estimate"] is True
+    assert demo_body["results"]["molecular_profile"]["source"] == "synthetic_demo_heuristic"
+    assert demo_body["results"]["clinical_triage"]["abdm_sync_status"] == "DEMO_SIMULATED"
