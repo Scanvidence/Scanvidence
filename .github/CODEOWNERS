@@ -1,27 +1,24 @@
-# Maps to the track ownership in the sprint plan. Update the handles
-# below with real GitHub usernames — Anas's is filled in from his profile,
-# the rest are placeholders.
-#
-# CODEOWNERS doesn't replace review judgment — it just makes sure the
-# person who owns a track is auto-requested when it changes.
+# Default PR reviewer configuration.
+# GitHub auto-requests the code owner on PRs opened by other contributors
+# (authors are never auto-requested to review their own PRs).
+# Track-specific lines below can be assigned to individual teammates later.
 
-# Default: team lead reviews as a backstop.
 *                                           @Gitanaskhan26
 
-/scanvidence/data/                         @Gitanaskhan26 
-/scanvidence/evaluation/                   @Gitanaskhan26 
-/scanvidence/tasks/                        @Gitanaskhan26 
+/scanvidence/data/                          @Gitanaskhan26
+/scanvidence/evaluation/                    @Gitanaskhan26
+/scanvidence/tasks/                         @Gitanaskhan26
 
-/scanvidence/models/classification/        @Gitanaskhan26 
-/scanvidence/preprocessing/                @Gitanaskhan26 
+/scanvidence/models/classification/         @Gitanaskhan26
+/scanvidence/preprocessing/                 @Gitanaskhan26
 
-/scanvidence/models/segmentation/          @Gitanaskhan26 
+/scanvidence/models/segmentation/           @Gitanaskhan26
 
-/scanvidence/radiomics/                    @Gitanaskhan26 
-/scanvidence/xai/                          @Gitanaskhan26 
-/scanvidence/calibration/                  @Gitanaskhan26 
+/scanvidence/radiomics/                     @Gitanaskhan26
+/scanvidence/xai/                           @Gitanaskhan26
+/scanvidence/calibration/                   @Gitanaskhan26
 
-/scanvidence/quantum/                      @Gitanaskhan26 
-/docs/                                     @Gitanaskhan26
+/scanvidence/quantum/                       @Gitanaskhan26
+/docs/                                      @Gitanaskhan26
 
-/scanvidence/api/                          @Gitanaskhan26 
+/scanvidence/api/                           @Gitanaskhan26
