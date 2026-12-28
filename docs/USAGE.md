@@ -33,7 +33,7 @@
 
 ### Baseline & merged PR map
 
-This guide targets **`origin/main` commit `dabda9c`** (PRs **#3–#17** all merged):
+This guide targets **`origin/main` commit `2509123`** (PRs **#3–#18** all merged):
 
 | Branch / PR | Merge Commit | Status | What It Adds |
 |---|---|---|---|
@@ -41,6 +41,7 @@ This guide targets **`origin/main` commit `dabda9c`** (PRs **#3–#17** all merg
 | PR #15 (`feat/phase1-robustness-and-reconcile`) | `ab85cc0` | **Merged** | `scanvidence/robustness/` (13-corruption S1–S5 MRI stress suite) and `scripts/reconcile_baselines.py` |
 | PR #16 (`feat/phase1-b0plus-splitv2-cli`) | `2bacbb1` | **Merged** | `--split-manifest`, `--cache-dir`, `--loss region_bce_dice` CLI flags, `SegmentationTrainer` region-loss validation, `configs/b0_plus.yaml` |
 | PR #17 (`feat/phase2-symmod-cbnet-and-h3-audit`) | `dabda9c` | **Merged** | `SymModCBNet` (`2,232,326` params, `ModSpecStem`, `BiSymMFABlock`, `aux_sdf`) and import-only `scripts/dequantize_qsvm_audit.py` |
+| PR #18 (`fix/pre-b0plus-runtime-traps`) | `2509123` | **Merged** | Fixes `cli.py overfit` loss/epoch/lr/`cache_dir`, `SegmentationTrainer` resume `best_dice`, `Normalizer("zscore")` background masking, `MCDropout(mode="sigmoid")`, `BrainTumorTask` 3-class loading/entropy/exception logging, and honest `server.py` `/api/health` |
 
 > **Governance note:** `DEVELOPMENT.md` is the canonical contributor reference. Where older repository files (`ARCHITECTURE.md`, `CHANGELOG.md`, `scanvidence/README.md`, `scanvidence/models/backbone/README.md`, `configs/brain_tumor.yaml`) disagree with the source code on `origin/main`, **this guide follows the verified source code and flags the drift in [Section 7](#7-known-bugs-runtime-gotchas--quarantined-scriptsdocs)**.
 
@@ -127,19 +128,19 @@ Symbols marked **`†`** are **not re-exported** in their subpackage `__init__.p
 | **Datasets** | `from scanvidence.data.datasets import BraTSDataset` **`†`** | **Real (gotchas)** | Only `BraTSDataset` exists (no `TCGA`/`Figshare`/`BraTS-PEDs` adapters yet). Suffixes: `t1n`/`t1`, `t1c`/`t1ce`, `t2w`/`t2`, `t2f`/`flair`/`t2-flair`, `seg`/`mask`. Pass `track="MET"` for metastases (not `"METS"`, Bug #15). `load_case()` skips `as_closest_canonical()` |
 | **Label QA** | `from scanvidence.preprocessing import BRATS_LABELS, validate_brats_labels, collapse_to_binary, get_tumor_regions` | **Real** | BraTS 2023 `{0,1,2,3}`; `allow_resection_cavity=True` admits `4` |
 | **Post-tx Labels** | `from scanvidence.preprocessing.LabelUnifier import BRATS_2024_POST_TX_LABELS, VALID_LABELS, POST_TX_VALID_LABELS` **`†`** | **Real** | Never blindly remap label 4 → 3 on post-tx cohorts |
-| **Preprocessing** | `from scanvidence.preprocessing import Pipeline, BiasFieldCorrection, Normalizer, SkullStripper, Registration` | **Partial / Stub** | `BiasFieldCorrection` (SimpleITK N4ITK) is **real**; `Normalizer("nyul")` raises `NotImplementedError` & `Normalizer("zscore")` shifts background (Bug #8); `SkullStripper` and `Registration` are **stubs** |
+| **Preprocessing** | `from scanvidence.preprocessing import Pipeline, BiasFieldCorrection, Normalizer, SkullStripper, Registration` | **Partial / Stub** | `BiasFieldCorrection` (SimpleITK N4ITK) is **real**; `Normalizer("zscore")` preserves background/non-positive voxels since PR #18 (`2509123`); `Normalizer("nyul")` raises `NotImplementedError`; `SkullStripper` and `Registration` are **stubs** |
 | **Models (3D real)** | `from scanvidence.models import SegResNetB0, B1Segmentor` | **Real** | `SegResNetB0()` = `1,599,420`; `(num_classes=3, dropout=0.1)` = `1,599,403`; `B1Segmentor()` = `2,136,628`. Spatial dims must be divisible by `2 ** len(widths) = 16` |
 | **Models (stubs)** | `from scanvidence.models import TumorClassifier, TumorSegmentor` | **Stub** | `build()` is `pass` in both wrappers (`TumorClassifier` validates `num_classes=3` glioma/meningioma/metastasis; `TumorSegmentor` awaits nnU-Net integration) |
-| **Training** | `from scanvidence.training import BraTSPatchDataset, SegmentationLoss, RegionSegmentationLoss, SegmentationTrainer, regional_dice, mean_regional_dice` | **Real** | PR #16 merged: supports `--split-manifest`, `--cache-dir`, `--loss region_bce_dice`, sigmoid `_validate()`, and `"scheduler"` checkpoints |
+| **Training** | `from scanvidence.training import BraTSPatchDataset, SegmentationLoss, RegionSegmentationLoss, SegmentationTrainer, regional_dice, mean_regional_dice` | **Real** | PR #16 + #18 merged: supports `--split-manifest`, `--cache-dir`, `--loss region_bce_dice` (including `overfit`), sigmoid `_validate()`, `"scheduler"` checkpoints, and preserved `best_val_dice` on resume |
 | **Region Order** | `from scanvidence.training.Metrics import REGION_ORDER` **`†`** | **Real** | `('ET', 'TC', 'WT')` |
 | **Checkpoints** | `from scanvidence.utils.checkpoints import save_checkpoint, load_checkpoint` **`†`** | **Real** | `load_checkpoint` uses `weights_only=False` |
 | **Inference** | `from scanvidence.inference import SlidingWindow, sliding_window_predict, gaussian_importance_map_3d, postprocess_et_threshold` | **Real** | Supports `mode="softmax"` (B0) and `mode="sigmoid"` (B0+) |
-| **Calibration / UQ** | `from scanvidence.calibration import TemperatureScaling, MCDropout, ConformalRiskControl, OODGate, binary_uncertainty_summary, free_energy_score, has_active_dropout, enable_dropout_only` | **Real (gotchas)** | `MCDropout` assumes softmax for `C > 1` (see Bug #7); `OODGate` ignores `metadata` (Bug #11) |
+| **Calibration / UQ** | `from scanvidence.calibration import TemperatureScaling, MCDropout, ConformalRiskControl, OODGate, binary_uncertainty_summary, free_energy_score, has_active_dropout, enable_dropout_only` | **Real (gotchas)** | `MCDropout(..., mode="sigmoid")` added in PR #18 (`2509123`) for `B0+`; `OODGate` still ignores `metadata` (Bug #11) |
 | **Evaluation** | `from scanvidence.evaluation import SegmentationMetrics, ClassificationMetrics, StatisticalTests, expected_calibration_error, brier_skill_score, bootstrap_ci, delong_roc_test, mcnemar_test, wilcoxon_paired_test, holm_bonferroni, paired_bootstrap_ni, non_inferiority_power, hd95, normalized_surface_dice, volume_metrics, file_sha256, build_provenance_record, reconcile_run_summaries` | **Real** | Complete metrics, stats, power, and SHA-256 provenance suite |
 | **Radiomics** | `from scanvidence.radiomics import PyRadiomicsExtractor` | **Stub** | `extract()` returns `{}`; offline extraction lived in `scripts/extract_radiomics.py` |
 | **XAI** | `from scanvidence.xai import GradCAM, SHAPExplainer, LIMEExplainer` | **Partial** | `GradCAM` is real (see Bug #14); `SHAPExplainer` and `LIMEExplainer` are stubs returning `{"heatmap": None, "metrics": {}}` |
 | **Quantum (H3)** | `from scanvidence.quantum import QUBOSelector, QSVMClassifier, LassoSelector, RFESelector, MutualInfoSelector, MRMRSelector` | **Real (gotchas)** | `QUBOSelector` silently falls back to SA for `"qiskit"`/`"pennylane"`/`"dwave"` (Bug #12) |
-| **Task / API** | `from scanvidence.tasks import BrainTumorTask` and `from scanvidence.api import create_app` | **Real (gotchas)** | `BrainTumorTask._load_models()` uses `weights_only=True` & hardcodes `SegResNetB0()` (Bug #6); API caveats in Bug #13 |
+| **Task / API** | `from scanvidence.tasks import BrainTumorTask` and `from scanvidence.api import create_app` | **Real (gotchas)** | PR #18 added `num_classes`/`dropout`/`widths` forwarding, `.nii.gz` stripping, `binary_uncertainty_summary`, explicit `biomarker_source`, and warning logs; remaining wiring gaps in Bug #6 & API caveats in Bug #13 |
 | **Robustness** | `from scanvidence.robustness import CorruptionSuite, CORRUPTION_NAMES, apply_corruption` | **Real** (PR #15) | 13 corruptions, severities `1..5` |
 | **Prototype Arch** | `from scanvidence.models import SymModCBNet` | **Real** (PR #17) | `2,232,326` params; 3 downsamples (`stride=8`); does **not** inherit `BaseModel` |
 
@@ -196,10 +197,23 @@ Exact cross-partition longitudinal leaks in quarantined `split_v1.json`:
 - `val ↔ test`: **2**
 - `val ↔ calibration`: **1**
 
-### MGMT labels & local radiomics cache audit
+### Repository artifact inventory & `cache/` audit
 
-- `data/manifests/mgmt_labels_v1.csv` (tracked in git): SHA-256 `ebd32ae8d111f14ec40acbf48d0e87824815c3e7999ec9fdae5385be0e2db58e`.
-- Local gitignored cache `cache/radiomics_gt_dev.csv` (produced with `radiomics v3.0.1`, `simpleitk 2.5.6`, `numpy 1.26.4`, settings `binWidth=25`, `minimumROISize=10`):
+Distinguish **tracked governance inputs**, **tracked generated `cache/` artifacts**, and **gitignored local paths** (`.gitignore` does **not** exclude `cache/`):
+
+- **Tracked inputs (`data/manifests/`, 7 files):** `PROVENANCE_NOTES.md`, `split_v1.json` + `split_v1.sha256` (quarantined), `split_v2.json` + `split_v2.sha256` (approved), `mgmt_labels_v1.csv` + `mgmt_labels_v1.csv.sha256`.
+- **Tracked generated artifacts (`cache/`, 36 files in git):**
+  - *Tabular & feature/kernel outputs:* `cache/radiomics_gt_dev.csv`, `cache/radiomics_gt_meta.json`, `cache/radiomics_schema_v1.json`, `cache/selection_stage2.json`, `cache/quantum_kernel_results.json`, `cache/classification_stage3.json`, `cache/classify_stage3.json`.
+  - *Serialized dev models & biomarker schema:* `cache/models/qsvm_mgmt_model.joblib` (legacy Qiskit 1.x pickle; fails unpickling under Qiskit 2.x), `cache/models/rf_mgmt_model.joblib`, `cache/models/qubo_biomarkers.json`.
+  - *Rendered dev reports / PNGs:* `cache/explainability_challenge_val/` (20 PNGs + `summary_report.json`), `cache/gradcam_3d_slice.png`, `cache/test_full_inference/` (PNG + JSON), `cache/test_inference/` (PNG + JSON).
+- **Gitignored local-only paths:** `data/raw/`, `data/processed/`, `*.nii*`, `*.dcm`, `*.mha`, `*.trace.json` (plus `__pycache__/`, `.mypy_cache/`, `.ruff_cache/`, `.pytest_cache/`).
+
+> **Provenance & distribution-clearance warning:** Tracked `cache/` artifacts derive from quarantined `split_v1` / pre-PR-#18 dev workflows rather than `split_v2.json`. **Redistribution clearance has not been formally confirmed** for BraTS-derived PNGs, radiomics tables, or serialized `.joblib` models inside `cache/`; verify BraTS / RSNA-MICCAI benchmark terms and regenerate artifacts strictly on `split_v2.json` before external sharing or publication.
+
+### MGMT labels & tracked radiomics cache audit
+
+- `data/manifests/mgmt_labels_v1.csv` (tracked input): SHA-256 `ebd32ae8d111f14ec40acbf48d0e87824815c3e7999ec9fdae5385be0e2db58e`.
+- Tracked generated table `cache/radiomics_gt_dev.csv` (metadata in `cache/radiomics_gt_meta.json`: `radiomics v3.0.1`, `simpleitk 2.5.6`, `numpy 1.26.4`, settings `binWidth=25`, `minimumROISize=10`, `mask_source="ground_truth"`):
   - **1,063 rows**, **269 columns** (264 raw radiomics features; `cache/radiomics_schema_v1.json` retains **253** and drops 11).
   - **577 MGMT-labeled dev rows** with prevalence shift across `split_v1`: `train=475` (`50.7%` positive), `val=76` (`63.2%`), `calibration=26` (`46.2%`).
   - **25 multi-timepoint MGMT base patients**, **8** leaked across dev partitions, and **11 / 25 (44%) discordant `0/1` labels across timepoints**:
@@ -256,7 +270,7 @@ print({k: int(v.sum()) for k, v in get_tumor_regions(mask).items()})
 
 ## 6. Real-World Workflow Playbooks
 
-All Python snippets in this section were executed on synthetic inputs against the merged `origin/main` codebase (`dabda9c`, PRs #3–#17).
+All Python snippets in this section were executed on synthetic inputs against the merged `origin/main` codebase (`2509123`, PRs #3–#18), except the ONNX/Core ML parity snippet in [§6.9](#69-scenario-i--edge-export-onnx--core-ml) which is explicitly marked untested because those optional packages are absent from this environment.
 
 ### 6.1 Scenario A — Train `B0` / `B0+` on `split_v2.json`
 
@@ -265,7 +279,9 @@ Two model configurations share `SegResNetB0`:
 - **`B0` (4-class softmax):** `SegResNetB0()` → **`1,599,420`** trainable parameters, `SegmentationLoss` (Dice + CE).
 - **`B0+` (3-channel nested-region sigmoid `[ET, TC, WT]`):** `SegResNetB0(num_classes=3, dropout=0.1)` → **`1,599,403`** trainable parameters, `RegionSegmentationLoss` (sigmoid Dice + BCE), avoiding softmax competition between nested tissues.
 
-#### Programmatic training loop (`origin/main`, synthetic NIfTI case)
+#### Programmatic `B0+` training & checkpoint serialization smoke test (synthetic NIfTI cases)
+
+Runs 1 real epoch with separate train/validation cases, logs `"loss": "region_bce_dice"` inside the saved checkpoint config, prints the actual computed validation Dice, and checks `weights_only=False` (full trainer dict) vs. `weights_only=True` (pure `state_dict`):
 
 ```python
 import tempfile
@@ -279,7 +295,6 @@ from torch.utils.data import DataLoader
 from scanvidence.data.datasets import BraTSDataset
 from scanvidence.models import SegResNetB0
 from scanvidence.training import BraTSPatchDataset, SegmentationTrainer
-from scanvidence.training.Loss import RegionSegmentationLoss
 from scanvidence.training.Metrics import REGION_ORDER
 
 assert REGION_ORDER == ("ET", "TC", "WT")
@@ -289,47 +304,105 @@ print(f"B0 params={b0.parameter_count:,} | B0+ params={b0_plus.parameter_count:,
 
 with tempfile.TemporaryDirectory() as td:
     root = Path(td)
-    case_dir = root / "BraTS-GLI-00001-000"
-    case_dir.mkdir()
     rng = np.random.default_rng(1)
-    vol = rng.uniform(1.0, 100.0, size=(32, 32, 32)).astype(np.float32)
-    seg = np.zeros((32, 32, 32), dtype=np.uint8)
-    seg[12:20, 12:20, 12:20] = 2
-    seg[14:18, 14:18, 14:18] = 1
-    seg[15:17, 15:17, 15:17] = 3
-    for mod in ("t1n", "t1c", "t2w", "t2f"):
-        nib.save(nib.Nifti1Image(vol, np.eye(4)), case_dir / f"BraTS-GLI-00001-000-{mod}.nii.gz")
-    nib.save(nib.Nifti1Image(seg, np.eye(4)), case_dir / "BraTS-GLI-00001-000-seg.nii.gz")
+    for case_id in ("BraTS-GLI-00001-000", "BraTS-GLI-00002-000"):
+        case_dir = root / case_id
+        case_dir.mkdir()
+        vol = rng.uniform(1.0, 100.0, size=(32, 32, 32)).astype(np.float32)
+        seg = np.zeros((32, 32, 32), dtype=np.uint8)
+        seg[12:20, 12:20, 12:20] = 2
+        seg[14:18, 14:18, 14:18] = 1
+        seg[15:17, 15:17, 15:17] = 3
+        for mod in ("t1n", "t1c", "t2w", "t2f"):
+            nib.save(nib.Nifti1Image(vol, np.eye(4)), case_dir / f"{case_id}-{mod}.nii.gz")
+        nib.save(nib.Nifti1Image(seg, np.eye(4)), case_dir / f"{case_id}-seg.nii.gz")
 
-    records = BraTSDataset(str(root), track="GLI").discover()
+    records = sorted(BraTSDataset(str(root), track="GLI").discover(), key=lambda r: r["patient_id"])
     # Keep patch_size strictly smaller than volume shape when foreground_prob < 1.0 (Bug #5).
-    ds = BraTSPatchDataset(
-        records,
+    train_ds = BraTSPatchDataset(
+        records[:1],
         patch_size=16,
         foreground_prob=1.0,
         seed=17,
         augment=True,
         cache_dir=root / "npy_cache",
     )
-    loader = DataLoader(ds, batch_size=1, shuffle=False)
+    val_ds = BraTSPatchDataset(
+        records[1:],
+        patch_size=16,
+        foreground_prob=1.0,
+        seed=17,
+        augment=False,
+        cache_dir=root / "npy_cache",
+    )
+    train_loader = DataLoader(train_ds, batch_size=1, shuffle=False)
+    val_loader = DataLoader(val_ds, batch_size=1, shuffle=False)
 
-    trainer = SegmentationTrainer(b0_plus, config={"lr": 1e-4, "amp": False, "grad_accum_steps": 1})
-    trainer.loss_fn = RegionSegmentationLoss(dice_weight=1.0, bce_weight=1.0)
-    ckpt_path = root / "best.pt"
-    trainer.save_checkpoint(str(ckpt_path), epoch=1, best_val_dice=0.5)
+    trainer = SegmentationTrainer(
+        b0_plus,
+        config={
+            "lr": 1e-4,
+            "amp": False,
+            "grad_accum_steps": 1,
+            "loss": "region_bce_dice",
+        },
+    )
+    run_dir = root / "run"
+    history = trainer.fit(train_loader, val_loader, epochs=1, out_dir=run_dir, log_every=0)
+    ckpt_path = run_dir / "best.pt"
+    print(f"Actual 1-epoch smoke val Dice={history.best_val_dice:.4f} (epoch {history.best_epoch})")
 
     # Full trainer checkpoints contain RNG state -> weights_only=True raises UnpicklingError.
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    assert ckpt["config"]["loss"] == "region_bce_dice"
+    assert "state_dict" in ckpt and "scheduler" in ckpt
     # Pure state_dict checkpoints DO load cleanly with weights_only=True:
     sd_path = root / "weights_only.pt"
     torch.save(b0_plus.state_dict(), sd_path)
     sd = torch.load(sd_path, map_location="cpu", weights_only=True)
-    assert "state_dict" in ckpt and "head.weight" in sd
+    assert "head.weight" in sd
 ```
 
 #### CLI recipe for `B0+` on `split_v2.json` (HPC / GPU training)
 
-`configs/b0_plus.yaml` documents the canonical `B0+` training command, because **`cli.py` has no `--config` flag**:
+`configs/b0_plus.yaml` documents the canonical `B0+` training command, because **`cli.py` has no `--config` flag**.
+
+**Step 1 — Verify manifest digest and exact cohort membership *before* training starts:**
+
+`_load_frozen_manifest()` silently filters `if cid in by_id` (Bug #3), so a run can otherwise complete with missing cases or even zero validation cases and still write `best.pt`. Run this gate *before* launching the GPU job:
+
+```python
+import hashlib
+import json
+import os
+import sys
+from pathlib import Path
+
+from scanvidence.data import assert_no_leakage
+from scanvidence.data.datasets import BraTSDataset
+from scanvidence.training.cli import _usable_records
+
+manifest_path = Path("data/manifests/split_v2.json")
+expected_sha = manifest_path.with_suffix(".sha256").read_text().strip()
+actual_sha = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+assert actual_sha == expected_sha, f"Manifest SHA mismatch: {actual_sha} != {expected_sha}"
+
+manifest = json.loads(manifest_path.read_text())
+data_root = os.environ["BRATS_DATA_ROOT"]
+usable, excluded = _usable_records(BraTSDataset(data_root, track="GLI").discover())
+usable_ids = {str(r["patient_id"]) for r in usable}
+print(f"Usable cases: {len(usable)} | excluded (incomplete): {excluded}")
+
+partitions = ("train", "val", "calibration", "test")
+assert_no_leakage(*[[{"patient_id": cid} for cid in manifest[p]] for p in partitions])
+missing = {p: sorted(set(manifest[p]) - usable_ids) for p in partitions}
+if any(missing.values()):
+    print("Missing or unreadable manifest IDs:", {p: len(v) for p, v in missing.items()})
+    sys.exit(1)
+print("Pre-flight cohort check PASSED:", {p: len(manifest[p]) for p in partitions})
+```
+
+**Step 2 — Launch `B0+` training:**
 
 ```bash
 python -m scanvidence.training train \
@@ -342,10 +415,10 @@ python -m scanvidence.training train \
   --out-dir runs/b0-plus-seed17
 ```
 
-**HPC pre-flight checklist:**
-1. Verify `split_v2.sha256` matches `data/manifests/split_v2.json`, and confirm `run.json` logs `train_cases=879` and `val_cases=123` (Bug #3).
-2. Point `--cache-dir` at fast node-local scratch (SSD/NVMe) and keep separate cache directories per BraTS release / `--remap-legacy-four` setting (Bug #5).
-3. On `origin/main` (`dabda9c`) before the companion `fix/pre-b0plus-runtime-traps` PR merges: back up `best.pt` before `--resume` (Bug #4), do not use `overfit --loss region_bce_dice` (Bug #1), and verify `train --resume` (optional path) vs. `pilot --resume <path>` (required path).
+**Additional HPC pre-flight notes (as of `2509123` / PR #18 merged):**
+1. Point `--cache-dir` at fast node-local scratch (SSD/NVMe) and keep separate cache directories per BraTS release / `--remap-legacy-four` setting (Bug #5).
+2. PR #18 (`2509123`) fixed `overfit` loss/epoch/lr/`cache_dir` overrides (Bug #1) and preserved `best_val_dice` / `best_epoch` on resume (Bug #4). Note that `train --resume` accepts an optional path (defaults to `<out-dir>/best.pt`) while `pilot --resume <path>` requires an explicit path.
+3. On older `dabda9c` snapshots (pre-PR #18), back up `best.pt` before `--resume` and do not run `overfit --loss region_bce_dice`.
 4. Record both `split_sha256` and `ckpt_sha256` in your evaluation summary; keep the locked `test` split untouched until final evaluation.
 
 ### 6.2 Scenario B — Full-Volume 3D Sliding-Window Inference
@@ -417,23 +490,55 @@ ts.fit(cal_logits, cal_labels)
 cal_probs = ts.calibrated_probabilities(cal_logits)
 print(f"Fitted T={ts.temperature:.4f}, mean calibrated p={cal_probs.mean():.4f}")
 
-# 3. MC-Dropout (check active dropout warning! Note Bug #7 for 3-channel sigmoid B0+)
+# 3. MC-Dropout: B0 (dropout=0.0 warns) vs. B0+ (mode="sigmoid", nonzero dropout)
 b0 = SegResNetB0()  # dropout=0.0 -> zero epistemic variance + UserWarning
 with warnings.catch_warnings(record=True) as caught:
     warnings.simplefilter("always")
     mc0 = MCDropout(b0, n_samples=3).predict_with_uncertainty(torch.randn(1, 4, 32, 32, 32))
 print(f"B0 active_dropout={mc0['active_dropout_layers']}, warnings={len(caught)}")
 
+# Since PR #18 (2509123), mode="sigmoid" evaluates all 3 nested channels independently.
+b0_plus = SegResNetB0(num_classes=3, dropout=0.1)
+mc_b0p = MCDropout(b0_plus, n_samples=3, mode="sigmoid").predict_with_uncertainty(
+    torch.randn(1, 4, 16, 16, 16)
+)
+assert mc_b0p["mode"] == "sigmoid" and mc_b0p["active_dropout_layers"] > 0
+assert mc_b0p["mean_probs"].shape == (1, 3, 16, 16, 16)
+assert not np.allclose(mc_b0p["mean_probs"].sum(axis=1), 1.0)
+assert (mc_b0p["predictive_entropy"] >= 0.0).all()
+assert (mc_b0p["predictive_entropy"] <= 1.0 + 1e-6).all()
+print(
+    f"B0+ active_dropout={mc_b0p['active_dropout_layers']}, "
+    f"mean_epistemic_var={float(mc_b0p['epistemic_variance'].mean()):.6f}"
+)
+
 # 4. Split-conformal volume interval & FNR risk control (Angelopoulos et al., ICLR 2024)
+# Finite-sample (1 - alpha) interval coverage needs ceil((n + 1)*(1 - alpha)) <= n:
+#   n >= 9 for alpha=0.10 (and n >= 19 for alpha=0.05).
+# Infeasible regression check (n=5, alpha=0.10): ceil(6 * 0.9) = 6 > 5, so
+# fit_volume_intervals() silently clips level to 1.0 and returns max(residuals) (5/6 = 83.3%).
+crc_small = ConformalRiskControl(alpha=0.10)
+q_small = crc_small.fit_volume_intervals(
+    [10.0, 12.0, 15.0, 8.0, 20.0], [11.0, 10.5, 16.0, 7.5, 22.0]
+)
+assert np.isclose(q_small, 2.0)  # equals max residual; under-covers 90% target!
+
+# Feasible volume-interval calibration (n=10 >= 9 synthetic residuals):
+pred_vol_cal = [10.0, 12.0, 15.0, 8.0, 20.0, 14.0, 18.0, 9.0, 25.0, 16.0]
+true_vol_cal = [11.0, 10.5, 16.0, 7.5, 22.0, 13.2, 19.4, 8.3, 23.5, 17.8]
+crc = ConformalRiskControl(alpha=0.10)
+q_hat = crc.fit_volume_intervals(pred_vol_cal, true_vol_cal)
+print(
+    f"q_hat (n=10, alpha=0.10)={q_hat:.2f} cm3, interval(14.0)={crc.predict_volume_interval(14.0)}"
+)
+
+# Separate calibration sample for FNR risk control:
 # Feasibility floor: (sum(fnrs) + 1)/(n + 1) <= alpha requires n >= ceil(1/alpha) - 1
-# (n >= 9 for alpha=0.1; n >= 19 for alpha=0.05; split_v2 calibration has 57 unique patients).
-crc = ConformalRiskControl(alpha=0.1)
-q_hat = crc.fit_volume_intervals([10.0, 12.0, 15.0, 8.0, 20.0], [11.0, 10.5, 16.0, 7.5, 22.0])
-print(f"q_hat={q_hat:.2f} cm3, interval(14.0)={crc.predict_volume_interval(14.0)}")
+# (n >= 9 for alpha=0.10; n >= 19 for alpha=0.05; split_v2 calibration has 57 unique patients).
 cal_probs_list = [np.array([0.2, 0.7, 0.9, 0.85]) for _ in range(10)]
 cal_masks_list = [np.array([0, 1, 1, 1]) for _ in range(10)]
 lam = crc.fit_fnr_threshold(cal_probs_list, cal_masks_list)
-print(f"CRC FNR threshold (n=10, alpha=0.1)={lam:.2f}")
+print(f"CRC FNR threshold (separate n=10, alpha=0.10)={lam:.2f}")
 
 # 5. Pre-flight physics & OOD gate (note: metadata arg is accepted but ignored; Bug #11)
 gate = OODGate(expected_channels=4, max_anisotropy_ratio=4.0, energy_threshold=0.0)
@@ -442,7 +547,7 @@ print(gate.assess_volume(np.random.randn(4, 16, 16, 16).astype(np.float32), spac
 print(gate.assess_volume(np.full((4, 8, 8, 8), np.nan, dtype=np.float32)))
 ```
 
-> **MC-Dropout warning on `B0+`:** `MCDropout.predict_with_uncertainty()` applies `F.softmax(logits, dim=1)` whenever `logits.shape[1] > 1` (Bug #7). On `B0+` (`num_classes=3` sigmoid `[ET, TC, WT]`), `mean_probs.sum(axis=1)` is forced to `1.0` and entropy is reported in bits `[0, log2(3)] = [0, 1.5850]`. Do **not** feed `B0+` logits directly into `MCDropout` until sigmoid mode is added; call `enable_dropout_only(model)` manually and run `torch.sigmoid` per sample.
+> **Historical note (`dabda9c` and earlier):** Before PR #18 (`2509123`), `MCDropout.predict_with_uncertainty()` applied `F.softmax(logits, dim=1)` for all `C > 1` (forcing 3-channel `B0+` probabilities to sum to `1.0`). On pinned pre-`2509123` snapshots, call `enable_dropout_only(model)` manually and apply `torch.sigmoid` per pass.
 
 ### 6.4 Scenario D — Evaluation Metrics, Statistical Tests & Non-Inferiority Power
 
@@ -450,8 +555,11 @@ print(gate.assess_volume(np.full((4, 8, 8, 8), np.nan, dtype=np.float32)))
 import math
 
 import numpy as np
+from scipy.special import expit, logit
 from scipy.stats import norm
+from sklearn.metrics import roc_auc_score
 
+from scanvidence.calibration import TemperatureScaling
 from scanvidence.data import canonical_patient_id
 from scanvidence.evaluation import (
     ClassificationMetrics,
@@ -489,11 +597,30 @@ wx = wilcoxon_paired_test(
 )
 print("Holm:", holm_bonferroni([dl["p_value"], mc["p_value"], wx["p_value"]]))
 
-# 4. Patient-clustered one-sided paired bootstrap NI test (H1a/H1b pattern)
+# 4a. H1a (synthetic): paired patient-clustered bootstrap ΔAUROC (calibrated vs. uncalibrated)
+# Global monotonic temperature scaling preserves rank order (ΔAUROC = 0.0 identically),
+# while lowering ECE/NLL on overconfident logits. Single-class draws return NaN and are
+# dropped by paired_bootstrap_ni (if np.isfinite(val): diffs.append(val)).
 case_ids = [f"BraTS-GLI-{i // 2:05d}-{i % 2:03d}" for i in range(len(y_true))]
 cluster_ids = [canonical_patient_id(cid) for cid in case_ids]
-ni = paired_bootstrap_ni(
-    lambda idx: float(np.mean(p_a[idx] - p_b[idx])),
+logits_uncal = logit(p_a) * 2.0
+p_uncal = expit(logits_uncal)
+ts = TemperatureScaling()
+ts.fit(logits_uncal, y_true)  # synthetic demo only; in real evals fit strictly on cal split
+p_cal = ts.calibrated_probabilities(logits_uncal)
+skipped_draws = 0
+
+
+def delta_auroc_h1a(idx: np.ndarray) -> float:
+    global skipped_draws
+    if np.unique(y_true[idx]).size < 2:
+        skipped_draws += 1
+        return float("nan")
+    return float(roc_auc_score(y_true[idx], p_cal[idx]) - roc_auc_score(y_true[idx], p_uncal[idx]))
+
+
+ni_h1a = paired_bootstrap_ni(
+    delta_auroc_h1a,
     len(y_true),
     margin=0.02,
     alpha=0.025,
@@ -501,7 +628,21 @@ ni = paired_bootstrap_ni(
     seed=17,
     cluster_ids=cluster_ids,
 )
-print("NI (patient-clustered):", ni)
+print(f"H1a ΔAUROC (synthetic, cal vs uncal, skipped={skipped_draws}):", ni_h1a)
+
+# 4b. H1b (synthetic): paired patient-clustered bootstrap ΔDice (new vs. ref model)
+dice_ref = np.clip(rng.normal(0.84, 0.08, size=len(y_true)), 0.0, 1.0)
+dice_new = np.clip(dice_ref + rng.normal(0.005, 0.03, size=len(y_true)), 0.0, 1.0)
+ni_h1b = paired_bootstrap_ni(
+    lambda idx: float(np.mean(dice_new[idx] - dice_ref[idx])),
+    len(y_true),
+    margin=0.02,
+    alpha=0.025,
+    n_boot=500,
+    seed=17,
+    cluster_ids=cluster_ids,
+)
+print("H1b ΔDice (synthetic, patient-clustered):", ni_h1b)
 
 # 5. Recompute exact H1b minimum correlation & provenance record
 z_a, z_b = norm.ppf(0.975), norm.ppf(0.80)
@@ -545,9 +686,9 @@ finally:
 
 ### 6.6 Scenario F — Quantum vs. Classical Feature Selection (H3), QSVM & Dequantization
 
-#### Recorded local cache results (exploratory, `split_v1` dev cohort — NOT `split_v2`)
+#### Recorded `cache/` results (exploratory, `split_v1` dev cohort — NOT `split_v2`)
 
-From local gitignored artifacts `cache/selection_stage2.json`, `cache/quantum_kernel_results.json`, and `cache/models/qubo_biomarkers.json` (`prefilter_k=20`, `alpha=1.0`, `beta=0.15`, `lambda=0.35`, `n_train=475`):
+From **tracked generated** artifacts `cache/selection_stage2.json`, `cache/quantum_kernel_results.json`, and `cache/models/qubo_biomarkers.json` (`prefilter_k=20`, `alpha=1.0`, `beta=0.15`, `lambda=0.35`, `n_train=475`; see [§5](#5-data-governance-frozen-manifests--provenance-audit) for provenance and redistribution-clearance caveats):
 
 | Method / Artifact | Selected `k` | Objective / Metric | Jaccard vs. `qubo_classical` |
 |---|---|---|---|
@@ -683,11 +824,9 @@ print(result.model_dump(exclude={"explanations"}))
 # {'task': 'BrainTumorTask', 'prediction': 'unknown', 'confidence': 0.0, 'uncertainty': None}
 ```
 
-> **`BrainTumorTask` honesty & wiring caveats (see Bug #6):**
-> - `preprocess(scan_path)` does **not** load NIfTI voxels, so `task.run(scan_path)` always runs `predict_segmentation()` in `"unavailable_no_volume_or_weights"` mode unless callers inject `volume` directly.
-> - `extract_biomarkers()` ignores `seg_res`, looks up `df["case"] == path.name` in `cache/radiomics_gt_dev.csv`, and **silently falls back to `medians`** from `cache/models/qubo_biomarkers.json` when a `.nii.gz` filename does not match a case folder ID.
-> - `_load_models()` pins the legacy `split_v1` QSVM SHA-256 (`eb14eeb783a8c3e40d2a4683bf2a060fb6fba44efa2412b47d46605152aaf429`) and catches bare `Exception`, silently disabling retrained checkpoints or `split_v2` classifiers.
-> - `predict()` returns `uncertainty = round(1.0 - confidence, 4)` (naive margin error, **not** Shannon entropy from `binary_uncertainty_summary()`), and `explain()` returns `method="Raw_Biomarker_Values"` (`heatmap=None`), **not** SHAP despite step 5 of its class docstring.
+> **`BrainTumorTask` status as of PR #18 (`2509123`) (see Bug #6):**
+> - **Fixed in PR #18:** `_load_models()` forwards `num_classes`, `dropout`, and `widths` from `config` (supporting 3-class `B0+` pure `state_dict` checkpoints with `mode="sigmoid"`), `preprocess()` strips `.nii.gz` / `.nii` suffixes, bare `except Exception` blocks are replaced with explicit exception tuples (`ImportError` / `AttributeError` included for cross-version Qiskit pickles) + warning logs, `predict()` exposes `biomarker_source` (`cached_radiomics` / `median_fallback` / `unavailable`) and `segmentation_mode`, and `uncertainty` reports normalized binary Shannon entropy (`binary_uncertainty_summary`) alongside `margin_error` and `uncertainty_flag`.
+> - **Still active:** `preprocess(scan_path)` does **not** load NIfTI voxels (so `task.run(scan_path)` runs `predict_segmentation()` in `"unavailable_no_volume_or_weights"` mode unless callers inject `volume`), `extract_biomarkers()` ignores `seg_res`, `_load_models()` still pins the legacy `split_v1` QSVM SHA-256 (`eb14eeb783a8c3e40d2a4683bf2a060fb6fba44efa2412b47d46605152aaf429`), and `explain()` returns `method="Raw_Biomarker_Values"` (`heatmap=None`), **not** SHAP.
 
 #### FastAPI (`scanvidence.api.create_app`)
 
@@ -724,16 +863,26 @@ Security properties & honesty caveats verified live against `server.py` on `orig
 - Binds socket strictly to `127.0.0.1`, accepts loopback `Host` headers (`localhost:<port>`, `127.0.0.1:<port>`, `[::1]:<port>`), and enforces same-origin `Origin` and `Sec-Fetch-Site` on `POST`.
 - Sets `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: same-origin`, `Permissions-Policy`, and strict `Content-Security-Policy`.
 - Verified live `GET` blocks returning `404`: `/.env`, `/team-access/index.html`, `/assets/nifti/foo.nii.gz` (plus non-PNG files under `uploads/`). Note: `POST` still reads `web/assets/nifti/` server-side (`server.py:865`).
-- **Critical honesty warning (`dabda9c`; `/api/health` fix in `fix/pre-b0plus-runtime-traps`):** `server.py`'s `segment_continuous_mri()` is a **heuristic saliency detector** (not `SegResNetB0`), pre-populated `PATIENT_REGISTRY` entries (`BraTS-GLI-00000/00002/00003-000`) are static showcase records, and **`GET /api/health` returns hardcoded static JSON** claiming `"platform": "Scanvidence Clinical Platform v2.0"`, `"model_weights": "Falcon7211/Scanvidence-SegResNetB0 (1.6M Params)"`, `"qpu_backend": "IBM Heron (156 Qubits, ibm_fez)"`, `"standards": ["ABDM Milestone-2", "HL7/FHIR JSON", "IBSI Radiomics", "WHO CNS5"]`, and `"average_inference_latency_seconds": 1.60` — none of which reflect live model loading, QPU connectivity, or measured latency.
+- **Honesty status (`2509123` / PR #18 merged):** `GET /api/health` now returns honest live local-workstation status (`"platform": "Scanvidence Local Research Workstation"`, `"research_only": true`, `"demo_mode"`, `"bind_scope": "loopback_only"`, `"segmentation_backend": "heuristic_local_preview"`, `"model_weights_loaded": false`, `"qpu_connected": false`, `"average_inference_latency_seconds": null`, `"registered_cases"`). *(Historical note: prior to PR #18 on `dabda9c`, `/api/health` returned hardcoded `Clinical Platform v2.0`, `ibm_fez`, `ABDM Milestone-2`, and `1.60s` claims.)* Still note that `server.py`'s `segment_continuous_mri()` is a **heuristic saliency detector** (not `SegResNetB0`) and pre-populated `PATIENT_REGISTRY` entries (`BraTS-GLI-00000/00002/00003-000`) are static showcase records.
 
 ### 6.9 Scenario I — Edge Export (ONNX / Core ML)
 
+**Dependency & testing gap:** `pyproject.toml` declares **no** `export` optional extra (`onnx`, `onnxruntime`, `onnxscript`, and `coremltools` are absent from core, dev, and CI), and **neither exporter is executed in CI or locally verified in this environment** (probed macOS `arm64`, Python `3.10.21` / `3.12.0` / `3.14.6`).
+
+- **Compatible checkpoint contract:** Both `export_onnx.py` and `export_coreml.py` hardcode `SegResNetB0(in_channels=4, num_classes=4, widths=(16, 32, 64, 128))`, load either a raw `state_dict` or `{"state_dict": ...}` via `torch.load(..., map_location="cpu", weights_only=False)` (Bug #10), trace a static `(1, 4, 96, 96, 96)` input (`input_volume` → `output_logits`), and write `B0_onnx.onnx` (`opset_version=17`) or `B0_coreml.mlpackage`. `B0+` (`num_classes=3`) and custom `widths` fail `load_state_dict` until CLI flags are added.
+- **Suggested clean-venv install & export commands (*untested in this environment*):**
+
 ```bash
+# ONNX (PyTorch >= 2.5 dynamo exporter requires onnxscript; onnxruntime verifies parity)
+pip install -e . onnx onnxruntime onnxscript
 python -m scanvidence.deployment.export_onnx --checkpoint checkpoints/best.pt --out-dir exports/onnx
+
+# Core ML (macOS only)
+pip install -e . coremltools
 python -m scanvidence.deployment.export_coreml --checkpoint checkpoints/best.pt --out-dir exports/coreml
 ```
 
-Both exporters currently hardcode `SegResNetB0(in_channels=4, num_classes=4)` and load checkpoints with `weights_only=False` (Bug #10) — update `num_classes=3` before exporting `B0+`.
+- **Recommended parity check after exporting (*untested here — run in the export venv before distributing*):** compare `onnxruntime.InferenceSession("exports/onnx/B0_onnx.onnx").run(None, {"input_volume": x.numpy()})[0]` against PyTorch `model.eval()(x).numpy()` with `np.allclose(..., atol=1e-4)` across random `(1, 4, 96, 96, 96)` inputs. Consider adding `[project.optional-dependencies] export` and a CPU smoke test in CI before shipping exported binaries.
 
 ---
 
@@ -743,14 +892,14 @@ Both exporters currently hardcode `SegResNetB0(in_channels=4, num_classes=4)` an
 
 | # | Area | Exact Behavior / Verified Symptom | Workaround |
 |---|---|---|---|
-| **1** | **`cli.py overfit`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Unconditionally overwrites `trainer.loss_fn = SegmentationLoss(...)`, silently forces `epochs=max(epochs, 300)` and `lr=3e-4`, and omits `cache_dir` even with `--loss region_bce_dice --num-classes 3` | Do not use `overfit` CLI with `B0+` on `dabda9c`; test memorization programmatically with `RegionSegmentationLoss` |
+| **1** | **`cli.py overfit`** *(**fixed in PR #18 `2509123`**)* | Previously (`dabda9c`) overwrote `trainer.loss_fn = SegmentationLoss(...)`, forced `epochs=max(epochs, 300)` / `lr=3e-4`, and omitted `cache_dir` | On `2509123+`, `overfit` preserves `region_bce_dice`, honors `--epochs`/`--lr`, forwards `--cache-dir`, and rejects `region_bce_dice` with `--num-classes != 3` |
 | **2** | **`SegmentationTrainer.predict()`** | `predict()` always runs `logits.argmax(dim=1)` (wrong semantics `[0,1,2]` on `B0+` `[ET, TC, WT]`). `_validate()` supports region sigmoid thresholding since PR #16 (`2bacbb1`) | Use `sliding_window_predict(..., mode="sigmoid", num_classes=3)` |
-| **3** | **`configs/b0_plus.yaml` & manifest filter** | `cli.py` rejects `--config` (`SystemExit(2)`); `_load_frozen_manifest()` silently filters `if cid in by_id` | Pass flags explicitly; verify `train_cases`/`val_cases` in `run.json` equal `879`/`123` |
-| **4** | **`SegmentationTrainer.fit()` resume** *(fix in `fix/pre-b0plus-runtime-traps`)* | Resets `best_dice = -1.0` on `start_epoch > 0`, risking overwriting a better `best.pt` (PR #16 added `"scheduler"` checkpointing) | Copy `best.pt` aside before `--resume` |
+| **3** | **`configs/b0_plus.yaml` & manifest filter** | `cli.py` rejects `--config` (`SystemExit(2)`); `_load_frozen_manifest()` silently filters `if cid in by_id` (can even run with 0 val cases) | Pass flags explicitly and run the **pre-flight cohort membership check** in [§6.1](#61-scenario-a--train-b0--b0-on-split_v2json) *before* training |
+| **4** | **`SegmentationTrainer.fit()` resume** *(**fixed in PR #18 `2509123`**)* | Previously (`dabda9c`) reset `best_dice = -1.0` on `start_epoch > 0`, risking overwriting a better `best.pt` | On `2509123+`, `cli.py` forwards `best_val_dice`/`epoch` via `initial_best_dice`/`initial_best_epoch`; back up `best.pt` on pre-`2509123` snapshots |
 | **5** | **`BraTSPatchDataset`** | Raises `ValueError: low >= high` when `shape[dim] == patch_size` on background sampling; `cache_dir` does not key `remap_legacy_four` or `release` | Use `patch_size < min(shape)` or `foreground_prob=1.0`; use separate `cache_dir` per release/label mode |
-| **6** | **`BrainTumorTask`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Uses `weights_only=True` (`UnpicklingError` on full checkpoints), hardcodes `SegResNetB0()` (`num_classes=4`), sets `patient_id = path.name` (silent median fallback on `.nii.gz` paths), skips loading voxels in `preprocess()`, pins `split_v1` QSVM SHA-256 (`eb14eeb7...`), catches bare `Exception`, outputs margin-error `1 - confidence`, and returns raw values instead of SHAP | Export pure `state_dict` for `weights_only=True`; inject `volume` + `spacing_mm` directly into `predict_segmentation()`; compute entropy via `binary_uncertainty_summary()` |
-| **7** | **`MCDropout.predict_with_uncertainty()`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Uses `F.softmax(logits, dim=1)` for all `C > 1` (breaks `B0+` sigmoid `[ET, TC, WT]`), outputs entropy in bits `[0, log2(C)]`, and warns when `dropout=0.0` | Use only on softmax models, or call `enable_dropout_only()` + `torch.sigmoid` manually for `B0+` |
-| **8** | **`Normalizer("zscore")`** *(fix in `fix/pre-b0plus-runtime-traps`)* | Subtracts mean from **all** voxels including zero background (shifts background to `-mean/std`, e.g., `-5.0003` in test) | Use `BraTSPatchDataset._zscore_nonzero()` which leaves background at `0.0` |
+| **6** | **`BrainTumorTask`** *(**partially fixed in PR #18 `2509123`**)* | Fixed: forwards `num_classes`/`dropout`/`widths` + `mode="sigmoid"`, strips `.nii.gz`/`.nii`, logs explicit exceptions, tracks `biomarker_source`/`segmentation_mode`, reports binary Shannon entropy. **Still open:** `weights_only=True` (rejects full trainer ckpts), `preprocess()` skips loading voxels, `extract_biomarkers()` ignores `seg_res`, pins `split_v1` QSVM SHA-256 (`eb14eeb7...`), `explain()` returns raw values | Export pure `state_dict` for `weights_only=True`; inject `volume` + `spacing_mm` directly into `predict_segmentation()` |
+| **7** | **`MCDropout.predict_with_uncertainty()`** *(**fixed in PR #18 `2509123`**)* | Previously (`dabda9c`) forced `F.softmax(logits, dim=1)` for all `C > 1`; still warns when `dropout=0.0` | On `2509123+`, pass `mode="sigmoid"` for 3-channel `B0+` (`[0, 1]`-bit entropy per channel) |
+| **8** | **`Normalizer("zscore")`** *(**fixed in PR #18 `2509123`**)* | Previously (`dabda9c`) shifted zero background to `-mean/std`; `method="nyul"` still raises `NotImplementedError` | On `2509123+`, `zscore` normalizes only `array > 0` in-copy and leaves background/non-positive voxels untouched |
 | **9** | **`as_closest_canonical()` mismatch** | `NIfTILoader` reorients to RAS; `BraTSDataset.load_case()` and `BraTSPatchDataset._load_case()` do **not** | Verify orientation/affine consistency across cohorts before mixing loaders |
 | **10** | **`export_onnx.py` / `export_coreml.py`** | Hardcode `num_classes=4` and call `torch.load(..., weights_only=False)` | Only load trusted local checkpoints; patch `num_classes=3` for `B0+` |
 | **11** | **`OODGate.assess_volume()`** | Accepts `metadata` argument without reading it; `free_energy_score()` assumes softmax logits (not independent sigmoids) | Perform metadata/scanner checks externally; verify energy score distribution for `B0+` |
